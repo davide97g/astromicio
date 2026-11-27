@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <title>Befana Turbo</title>
+    <title>Astromicio</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -15,7 +15,7 @@
       body {
         margin: 0;
         height: 100%;
-        background: #0b0d26;
+        background: #05040c;
         overflow: hidden;
         touch-action: none;
         -webkit-user-select: none;
@@ -40,7 +40,7 @@
         display: grid;
         gap: calc(5 * var(--u));
         font: calc(8 * var(--u)) / 1.4 "Press Start 2P", monospace;
-        color: #f4ecd8;
+        color: #d2d8ea;
         text-align: center;
         -webkit-user-select: text;
         user-select: text;
@@ -50,15 +50,15 @@
         display: none;
       }
       .nick label {
-        color: #d8343f;
-        text-shadow: 2px 0 #f1c04a;
+        text-shadow: calc(1 * var(--u)) calc(1 * var(--u)) #62206e;
+        color: #ffd65c;
       }
       .nick input,
       .nick button {
         font: inherit;
         border-radius: 0;
-        border: calc(2 * var(--u)) solid #f1c04a;
-        background: #0b0d26;
+        border: calc(2 * var(--u)) solid #ffd65c;
+        background: #05040c;
         color: #fff;
         padding: calc(5 * var(--u)) calc(6 * var(--u));
       }
@@ -68,11 +68,11 @@
         min-width: 0;
       }
       .nick input::placeholder {
-        color: #7a7598;
+        color: #5a56a0;
       }
       .nick input:focus,
       .nick button:focus-visible {
-        outline: calc(2 * var(--u)) solid #7ee0ff;
+        outline: calc(2 * var(--u)) solid #36d0c0;
         outline-offset: 0;
       }
       .nick .row {
@@ -85,17 +85,17 @@
         min-height: 44px;
       }
       .nick button[type="submit"] {
-        background: #d8343f;
-        border-color: #d8343f;
-        box-shadow: calc(3 * var(--u)) calc(3 * var(--u)) 0 #f1c04a;
+        background: #ee6028;
+        border-color: #ee6028;
+        box-shadow: calc(3 * var(--u)) calc(3 * var(--u)) 0 #ffd65c;
       }
       .nick button[type="button"] {
-        color: #a9a3c8;
-        border-color: #3a3760;
+        color: #7c84a0;
+        border-color: #2e285e;
       }
       .nick small {
         font-size: calc(6 * var(--u));
-        color: #a9a3c8;
+        color: #7c84a0;
         line-height: 1.6;
       }
     </style>
@@ -103,10 +103,10 @@
   <body>
     <canvas id="game"></canvas>
     <form id="nick" class="nick" hidden autocomplete="off">
-      <label for="nick-input">IL TUO NICK</label>
+      <label for="nick-input">NOME DEL PILOTA</label>
       <input id="nick-input" name="nick" maxlength="16" placeholder="anonimo" enterkeyhint="go" spellcheck="false" />
       <div class="row">
-        <button type="submit">GIOCA</button>
+        <button type="submit">DECOLLA</button>
         <button type="button" id="skip">SALTA</button>
       </div>
       <small>Nick visibile solo a Davide. Classifica pubblica anonima.</small>

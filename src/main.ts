@@ -1,116 +1,86 @@
-import { initAudio, isMuted, pauseMusic, setTempo, setZampogna, sfx, startMusic, stopMusic, thrust, toggleMute } from "./audio";
+import { beam, initAudio, isMuted, pauseMusic, setKey, setTempo, setUfo, sfx, startMusic, stopMusic, thrust, toggleMute } from "./audio";
+import { BIOMES, drawCeiling, drawGround, drawSpace, setBgDims } from "./bg";
+import { C, checker, textCanvas, textWidth, type Col } from "./pix";
 import { board, player, setNick, submit, type Board } from "./scores";
-import { buildMoka, buildPanettone, buildSprites, SPRITE_H, SPRITE_W, type FrameName } from "./sprite";
+import { BOOM, BUBBLE, CAT, COIL, CRYSTAL, CRYSTAL_BIG, EMITTER, FLAME, NODE, POD, PROBE, RING, ROCKET, ROCKS, UFO, type Sprite } from "./sprite";
 
-// Befana Turbo: la Befana su una scopa a reazione attraversa i tetti d'Italia di notte.
-// Tieni premuto per salire. Le caramelle finiscono nel sacco, il sacco pesa, e si svuota solo
-// passando basso sopra i camini con la calza appesa: consegne di fila moltiplicano i punti.
-// Tutto è disegnato su un buffer a bassa risoluzione, poi ingrandito senza smussare.
+// Astromicio: un gatto astronauta col jetpack attraversa cinque settori dello spazio.
+// Tieni premuto per salire. Gli anelli d'oro alzano il moltiplicatore dei cristalli, un anello mancato lo azzera.
+// Tutto è disegnato su un buffer a risoluzione logica (~480x270) e ingrandito di un fattore intero, senza smussare.
 
-const FONT = "'Press Start 2P', monospace";
 const COVER = new URLSearchParams(location.search).has("cover");
-const INK = "#1b1024";
-const CANDY = ["#ff4d5e", "#ffd34a", "#62e08a", "#5ec8ff", "#ff8ad8", "#ffffff"];
-const FIRE = ["#fff6c2", "#ffd84a", "#ff9a2a", "#ef4a2f"];
+const SPARK = [C.W, C.F7, C.F6, C.F5, C.F4];
+const ZAPC = [C.W, C.T5, C.T4, C.B4];
 
 // ---------- utilità ----------
 const rnd = Math.random;
 const rand = (a: number, b: number) => a + rnd() * (b - a);
 const rint = (a: number, b: number) => a + Math.floor(rnd() * (b - a + 1));
-const pick = <T>(a: T[]) => a[Math.floor(rnd() * a.length)];
+const pick = <T>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const hash = (n: number) => {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return s - Math.floor(s);
 };
-function mixHex(a: string, b: string, t: number) {
-  const pa = parseInt(a.slice(1), 16);
-  const pb = parseInt(b.slice(1), 16);
-  const r = Math.round(lerp(pa >> 16, pb >> 16, t));
-  const gg = Math.round(lerp((pa >> 8) & 255, (pb >> 8) & 255, t));
-  const bb = Math.round(lerp(pa & 255, pb & 255, t));
-  return `rgb(${r},${gg},${bb})`;
-}
 
-// ---------- canvas ----------
+// ---------- canvas a scala intera ----------
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const out = canvas.getContext("2d")!;
 const buf = document.createElement("canvas");
 const g = buf.getContext("2d")!;
-let VW = 320;
-let VH = 240;
-let SCALE = 3;
-let ROOF = 206; // linea dei colmi: il "pavimento"
-let CEIL = 24; // sotto l'HUD
-let overlay: HTMLCanvasElement;
+let VW = 480;
+let VH = 270;
+let S = 2; // pixel del dispositivo per pixel logico (intero)
+let CEIL = 24;
+let FLOOR = 244;
 
 function layout() {
+  const dpr = window.devicePixelRatio || 1;
   if (COVER) {
     VW = 315;
     VH = 250;
+    S = Math.max(1, Math.round(2 * dpr));
   } else {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    let s = h / 240;
-    let vw = w / s;
-    let vh = 240;
-    if (vw < 216) {
-      // telefono in verticale: si allarga la vista fin dove serve, e si guadagna un po' di cielo
-      s = w / 216;
-      vw = 216;
-      vh = Math.floor(h / s);
-    }
-    VW = Math.round(Math.min(vw, 430));
-    VH = vh;
+    const Wd = window.innerWidth * dpr;
+    const Hd = window.innerHeight * dpr;
+    S = Math.max(1, Math.round(window.innerWidth >= window.innerHeight ? Hd / 300 : Wd / 360));
+    VW = Math.min(Math.ceil(Wd / S), 720);
+    VH = Math.min(Math.ceil(Hd / S), 960);
   }
-  // in verticale lo schermo è alto: la fascia di volo resta ~250, il resto è cielo sopra e case sotto
-  const band = Math.min(VH - 58, 250);
-  const extra = VH - 58 - band;
-  ROOF = VH - 34 - Math.round(extra * 0.4);
-  CEIL = ROOF - band;
+  // fascia di volo: al massimo 290 pixel, il resto è spazio sopra e suolo sotto
+  const band = Math.min(VH - 50, VW < VH ? 340 : 290);
+  const extra = VH - 50 - band;
+  // in verticale lo spazio in più va quasi tutto sopra: il suolo resta vicino al pollice
+  CEIL = 24 + Math.round(extra * (VW < VH ? 0.72 : 0.55));
+  FLOOR = CEIL + band;
   buf.width = VW;
   buf.height = VH;
   g.imageSmoothingEnabled = false;
-  overlay = document.createElement("canvas");
-  overlay.width = VW;
-  overlay.height = VH;
-  const o = overlay.getContext("2d")!;
-  const v = o.createRadialGradient(VW / 2, VH / 2, Math.min(VW, VH) * 0.4, VW / 2, VH / 2, Math.max(VW, VH) * 0.8);
-  v.addColorStop(0, "rgba(0,0,0,0)");
-  v.addColorStop(1, "rgba(5,4,20,0.5)");
-  o.fillStyle = v;
-  o.fillRect(0, 0, VW, VH);
-  layers.clear();
-}
-
-function fitCanvas() {
-  const dpr = window.devicePixelRatio || 1;
-  SCALE = COVER ? 2 : Math.min(window.innerWidth / VW, window.innerHeight / VH);
-  canvas.style.width = `${Math.round(VW * SCALE)}px`;
-  canvas.style.height = `${Math.round(VH * SCALE)}px`;
-  nickForm.style.setProperty("--u", `${SCALE * 0.75}px`);
+  canvas.width = VW * S;
+  canvas.height = VH * S;
+  canvas.style.width = `${(VW * S) / dpr}px`;
+  canvas.style.height = `${(VH * S) / dpr}px`;
+  nickForm.style.setProperty("--u", `${S / dpr}px`);
   formY = -1;
-  canvas.width = Math.round(VW * SCALE * dpr);
-  canvas.height = Math.round(VH * SCALE * dpr);
+  setBgDims(VW, VH, CEIL, FLOOR);
 }
 window.addEventListener("resize", () => {
   layout();
-  fitCanvas();
   if (state === "title") reset();
 });
 
 // ---------- storage ----------
 function loadBest(): number {
   try {
-    return Number(localStorage.getItem("befana-turbo-best") || 0);
+    return Number(localStorage.getItem("astromicio-best") || 0);
   } catch {
     return 0;
   }
 }
 function saveBest(v: number) {
   try {
-    localStorage.setItem("befana-turbo-best", String(v));
+    localStorage.setItem("astromicio-best", String(v));
   } catch {
     /* pazienza */
   }
@@ -149,7 +119,7 @@ function placeForm(y: number) {
 // ---------- input: un solo tasto ----------
 const keys = new Set<string>();
 const pointers = new Set<number>();
-let pressQueued = false; // fronte di salita (panettone, menu)
+let pressQueued = false; // fronte di salita (UFO, menu)
 let isTouch = matchMedia("(pointer: coarse)").matches;
 const FLY_KEYS = [" ", "arrowup", "w", "z", "x", "enter"];
 const held = () => pointers.size > 0 || FLY_KEYS.some((k) => keys.has(k));
@@ -172,7 +142,7 @@ window.addEventListener("blur", () => {
   pointers.clear();
 });
 
-// bottoni dell'HUD (in pixel di gioco)
+// bottoni dell'HUD (in pixel logici)
 const btnMute = () => ({ x: VW - 19, y: 4, w: 15, h: 15 });
 const btnPause = () => ({ x: VW - 37, y: 4, w: 15, h: 15 });
 const inside = (b: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
@@ -199,9 +169,13 @@ window.addEventListener(
 );
 for (const ev of ["pointerup", "pointercancel"] as const) window.addEventListener(ev, (e) => pointers.delete(e.pointerId));
 window.addEventListener("contextmenu", (e) => e.preventDefault());
-document.addEventListener("touchstart", (e) => {
-  if (nickForm.hidden || !nickForm.contains(e.target as Node)) e.preventDefault();
-}, { passive: false });
+document.addEventListener(
+  "touchstart",
+  (e) => {
+    if (nickForm.hidden || !nickForm.contains(e.target as Node)) e.preventDefault();
+  },
+  { passive: false },
+);
 
 function press() {
   if (paused) {
@@ -221,503 +195,317 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && state === "play" && !paused) togglePause();
 });
 
-// ---------- immagini ----------
-const SPR = buildSprites();
-const MOKA = buildMoka();
-const PANETTONE = buildPanettone();
-
-// ---------- zone: un viaggio da nord a sud ----------
-type Zone = { name: string; sky: [string, string, string]; far: string; mid: string; wall: string[]; roof: string; land: Landmark };
-type Landmark = "duomo" | "venezia" | "firenze" | "roma" | "napoli" | "sicilia";
-const ZONES: Zone[] = [
-  { name: "MILANO", sky: ["#0a0c26", "#25204c", "#5b3b6e"], far: "#221d48", mid: "#171433", wall: ["#c9a27a", "#b98a6a", "#a99c8a"], roof: "#9a4a34", land: "duomo" },
-  { name: "VENEZIA", sky: ["#061424", "#123a52", "#3f7a88"], far: "#123047", mid: "#0c2134", wall: ["#d98a6a", "#e2b07a", "#c66a5a"], roof: "#a8503a", land: "venezia" },
-  { name: "FIRENZE", sky: ["#120a22", "#3a1d3a", "#8c4b48"], far: "#2a173a", mid: "#1c0f29", wall: ["#e0c49a", "#d2b07c", "#c7a88a"], roof: "#b0583a", land: "firenze" },
-  { name: "ROMA", sky: ["#0d0920", "#331e48", "#7c3e60"], far: "#271a40", mid: "#1a112d", wall: ["#e09a5e", "#d27a4a", "#e8b46a"], roof: "#a5462e", land: "roma" },
-  { name: "NAPOLI", sky: ["#07122c", "#1c2c62", "#55488a"], far: "#18224d", mid: "#101735", wall: ["#e7c76a", "#e48f7a", "#9fc0b0"], roof: "#9c4a36", land: "napoli" },
-  { name: "SICILIA", sky: ["#100a1e", "#3a1830", "#9a4a3a"], far: "#2c1430", mid: "#1d0e21", wall: ["#ead2a0", "#dcb880", "#f0e0b8"], roof: "#b4603e", land: "sicilia" },
-];
-const ZONE_M = 600; // metri per città
+// ---------- settori ----------
+const ZONE_M = 600;
+const ZONE_PX = ZONE_M * 10;
 const zoneIdx = (m: number) => Math.floor(m / ZONE_M);
-const zoneOf = (m: number) => ZONES[zoneIdx(m) % ZONES.length];
-
-// ---------- strati di sfondo, generati una volta per zona ----------
-const layers = new Map<string, HTMLCanvasElement>();
-const FAR_W = 640;
-const MID_W = 420;
-
-function stepTri(c: CanvasRenderingContext2D, cx: number, by: number, w: number, h: number) {
-  for (let y = 0; y < h; y++) {
-    const hw = Math.max(1, Math.round((w / 2) * (y / h)));
-    c.fillRect(Math.round(cx - hw / 2 - hw / 2), by - h + y, hw * 2 - (hw > 1 ? 0 : 1), 1);
-  }
-}
-function domeRows(c: CanvasRenderingContext2D, cx: number, by: number, r: number, squash = 1) {
-  const h = Math.round(r * squash);
-  for (let y = 0; y < h; y++) {
-    const t = 1 - y / h;
-    const hw = Math.round(Math.sqrt(1 - t * t) * r);
-    c.fillRect(cx - hw, by - h + y, hw * 2, 1);
-  }
-}
-function windows(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, seed: number, dense = 0.35) {
-  for (let wy = y + 3; wy < y + h - 3; wy += 6)
-    for (let wx = x + 2; wx < x + w - 2; wx += 4) {
-      const r = hash(seed + wx * 1.7 + wy * 3.1);
-      if (r < dense) {
-        c.fillStyle = r < dense * 0.25 ? "#ffe9a8" : r < dense * 0.6 ? "#f2b45a" : "#c98a46";
-        c.fillRect(wx, wy, 1, 2);
-      }
-    }
-}
-
-function buildFar(z: Zone): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = FAR_W;
-  c.height = VH;
-  const x = c.getContext("2d")!;
-  const base = ROOF - 6;
-  x.fillStyle = z.far;
-  // case lontane
-  let px = 0;
-  let i = 0;
-  while (px < FAR_W) {
-    const w = 14 + Math.floor(hash(i * 3.3 + z.name.length) * 22);
-    const h = 18 + Math.floor(hash(i * 5.1 + 2) * 26);
-    x.fillStyle = z.far;
-    x.fillRect(px, base - h, w, h + 40);
-    windows(x, px, base - h, w, h, i * 13 + 7, 0.18);
-    px += w;
-    i++;
-  }
-  x.fillStyle = z.far;
-  const L = 330; // il monumento sta qui
-  switch (z.land) {
-    case "duomo": {
-      x.fillRect(L - 60, base - 46, 120, 46);
-      stepTri(x, L, base - 46, 70, 22);
-      for (let k = -9; k <= 9; k++) {
-        const sx = L + k * 6;
-        const sh = 18 + (9 - Math.abs(k)) * 3 + (k % 2 ? 0 : 6);
-        x.fillRect(sx, base - 46 - sh, 2, sh);
-        x.fillRect(sx - 1, base - 46 - sh + 3, 4, 1);
-      }
-      x.fillRect(L - 2, base - 128, 4, 82);
-      stepTri(x, L, base - 128, 6, 10);
-      x.fillStyle = "#ffd34a";
-      x.fillRect(L - 1, base - 141, 2, 4); // la Madonnina
-      x.fillStyle = "#f2b45a";
-      for (let k = -4; k <= 4; k++) x.fillRect(L + k * 12 - 1, base - 36, 2, 6); // rosoni e vetrate
-      break;
-    }
-    case "venezia": {
-      x.fillRect(L - 8, base - 100, 16, 100);
-      x.fillRect(L - 10, base - 104, 20, 4);
-      stepTri(x, L, base - 104, 22, 24);
-      x.fillStyle = "#ffd34a";
-      x.fillRect(L - 1, base - 131, 2, 3);
-      x.fillStyle = "#f2b45a";
-      x.fillRect(L - 6, base - 98, 3, 6);
-      x.fillRect(L - 1, base - 98, 3, 6);
-      x.fillRect(L + 4, base - 98, 3, 6);
-      x.fillStyle = z.far;
-      x.fillRect(L + 30, base - 34, 90, 34);
-      for (const [dx, r] of [[44, 12], [75, 15], [106, 12]] as const) {
-        domeRows(x, L + dx, base - 34, r, 0.9);
-        x.fillRect(L + dx - 1, base - 34 - r - 6, 2, 6);
-      }
-      break;
-    }
-    case "firenze": {
-      x.fillRect(L - 40, base - 40, 80, 40);
-      x.fillRect(L - 30, base - 54, 60, 14);
-      domeRows(x, L, base - 54, 30, 1.25);
-      x.fillRect(L - 4, base - 100, 8, 12);
-      stepTri(x, L, base - 100, 8, 8);
-      x.fillStyle = "#33213f";
-      for (let k = -2; k <= 2; k++) x.fillRect(L + k * 10, base - 88, 1, 32);
-      x.fillStyle = z.far;
-      // torre di Palazzo Vecchio
-      x.fillRect(L + 90, base - 60, 30, 60);
-      x.fillRect(L + 98, base - 110, 12, 50);
-      x.fillRect(L + 96, base - 112, 16, 4);
-      for (let k = 0; k < 4; k++) x.fillRect(L + 96 + k * 4, base - 115, 2, 3);
-      x.fillRect(L + 101, base - 124, 6, 12);
-      x.fillStyle = "#f2b45a";
-      x.fillRect(L + 102, base - 104, 4, 4);
-      break;
-    }
-    case "roma": {
-      // Colosseo: ovale a tre ordini di archi, con il lato destro crollato
-      for (let y = 0; y < 56; y++) {
-        const broken = y < 12 ? 40 : 0;
-        x.fillRect(L - 70, base - 56 + y, 140 - broken, 1);
-      }
-      x.fillStyle = "#f2b45a";
-      for (let row = 0; row < 3; row++)
-        for (let k = 0; k < 12; k++) {
-          const ax = L - 66 + k * 11;
-          if (row === 0 && ax > L + 25) continue;
-          x.fillStyle = hash(k + row * 9) > 0.35 ? "#d98f4a" : "#7a4a3a";
-          x.fillRect(ax + 2, base - 48 + row * 16, 5, 9);
-        }
-      x.fillStyle = z.far;
-      // cupola di San Pietro
-      x.fillRect(L + 110, base - 30, 70, 30);
-      x.fillRect(L + 125, base - 44, 40, 14);
-      domeRows(x, L + 145, base - 44, 22, 1.1);
-      x.fillRect(L + 143, base - 78, 4, 10);
-      x.fillRect(L + 144, base - 84, 2, 6);
-      break;
-    }
-    case "napoli": {
-      // Vesuvio a due gobbe
-      for (let y = 0; y < 90; y++) {
-        const t = y / 90;
-        const hw = 40 + t * 150;
-        x.fillRect(L - hw, base - 90 + y, hw * 2, 1);
-      }
-      x.fillStyle = z.mid;
-      x.fillRect(L - 18, base - 90, 36, 4);
-      x.fillStyle = z.far;
-      for (let y = 0; y < 30; y++) x.fillRect(L - 120 - (30 - y), base - 66 + y, 70 + y * 2, 1);
-      // pini marittimi
-      for (const px2 of [L + 170, L + 210]) {
-        x.fillRect(px2, base - 40, 2, 40);
-        x.fillRect(px2 - 14, base - 48, 30, 6);
-        x.fillRect(px2 - 10, base - 52, 22, 4);
-      }
-      break;
-    }
-    case "sicilia": {
-      // Etna con la lava, tempio greco davanti
-      for (let y = 0; y < 100; y++) {
-        const t = y / 100;
-        x.fillRect(L - 30 - t * 200, base - 100 + y, 60 + t * 400, 1);
-      }
-      x.fillStyle = "#ef4a2f";
-      x.fillRect(L - 10, base - 100, 20, 2);
-      for (let k = 0; k < 18; k++) x.fillRect(L - 4 + Math.round(Math.sin(k * 0.8) * 4), base - 98 + k * 2, 2, 2);
-      x.fillStyle = z.far;
-      x.fillRect(L - 160, base - 30, 70, 30);
-      stepTri(x, L - 125, base - 30, 74, 10);
-      x.fillStyle = z.mid;
-      for (let k = 0; k < 6; k++) x.fillRect(L - 156 + k * 12 + 6, base - 26, 4, 26);
-      break;
-    }
-  }
-  return c;
-}
-
-function buildMid(z: Zone): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = MID_W;
-  c.height = VH;
-  const x = c.getContext("2d")!;
-  const base = ROOF + 2;
-  let px = 0;
-  let i = 0;
-  while (px < MID_W) {
-    const w = 22 + Math.floor(hash(i * 7.7 + 1) * 30);
-    const h = 22 + Math.floor(hash(i * 2.9 + 4) * 34);
-    x.fillStyle = z.mid;
-    x.fillRect(px, base - h, w, h + 40);
-    // tetto a falde o terrazzo con antenna
-    if (hash(i * 4.4) > 0.5) stepTri(x, px + w / 2, base - h, w + 4, 6);
-    else {
-      x.fillRect(px + 4, base - h - 10, 1, 10);
-      x.fillRect(px + 1, base - h - 8, 7, 1);
-    }
-    windows(x, px, base - h, w, h, i * 31 + 3, 0.3);
-    // filo di luci da una casa all'altra
-    if (hash(i * 9.9) > 0.55 && px + w + 30 < MID_W) {
-      for (let k = 0; k < 24; k++) {
-        const t = k / 23;
-        const lx = px + w - 2 + t * 28;
-        const ly = base - h + 6 + Math.sin(t * Math.PI) * 6;
-        x.fillStyle = CANDY[k % 5];
-        if (k % 3 === 0) x.fillRect(Math.round(lx), Math.round(ly), 1, 1);
-      }
-    }
-    px += w + (hash(i * 1.3) > 0.7 ? 4 : 0);
-    i++;
-  }
-  return c;
-}
-function layer(kind: "far" | "mid", z: Zone) {
-  const key = `${kind}-${z.name}`;
-  let c = layers.get(key);
-  if (!c) {
-    c = kind === "far" ? buildFar(z) : buildMid(z);
-    layers.set(key, c);
-  }
-  return c;
-}
+const biomeOf = (zi: number) => ((zi % BIOMES.length) + BIOMES.length) % BIOMES.length;
 
 // ---------- mondo ----------
-type Light = { x: number; y: number; len: number; ang: number; spin: number; near: boolean; done: boolean; dead: number };
-type Rocket = { y: number; t: number; phase: "warn" | "lock" | "fly"; x: number; near: boolean; dead: boolean };
-type Drone = { x: number; y0: number; y: number; amp: number; freq: number; t: number; dead: boolean; near: boolean; done: boolean };
-type Candy = { x: number; y: number; c: number; taken: boolean; vx: number; vy: number; magnet: boolean };
-type Box = { x: number; y: number; taken: boolean };
-type Chimney = { x: number; state: "wait" | "done" | "missed"; puff: number };
-type House = { x: number; w: number; wall: string; style: number; seed: number };
-type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; grav: number; kind: "sq" | "star" | "note" | "candy" | "smoke"; screen?: boolean };
+type Gate = { x: number; y: number; len: number; ang: number; spin: number; arc: boolean; period: number; on: number; phase: number; anchor: 0 | 1 | -1; near: boolean; done: boolean; dead: boolean };
+type Rock = { x: number; y: number; vx: number; vy: number; r: number; size: number; rot: number; vr: number; dead: boolean; near: boolean; done: boolean };
+type Probe = { y: number; t: number; phase: "warn" | "lock" | "fly"; x: number; near: boolean; dead: boolean };
+type Beam = { y: number; t: number; phase: "warn" | "charge" | "fire" | "off"; near: boolean };
+type Gem = { x: number; y: number; big: boolean; taken: boolean; magnet: boolean };
+type Ring = { x: number; y: number; state: "wait" | "done" | "missed" };
+type Pod = { x: number; y: number; taken: boolean };
+type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; grav: number; kind: "sq" | "spark" | "smoke" | "plus" };
+type Boom = { x: number; y: number; t: number };
 type Popup = { x: number; y: number; text: string; color: string; t: number; big: boolean };
 
-let lights: Light[] = [];
-let rockets: Rocket[] = [];
-let drones: Drone[] = [];
-let candies: Candy[] = [];
-let boxes: Box[] = [];
-let chimneys: Chimney[] = [];
-let houses: House[] = [];
+let gates: Gate[] = [];
+let rocks: Rock[] = [];
+let probes: Probe[] = [];
+let beams: Beam[] = [];
+let gems: Gem[] = [];
+let rings: Ring[] = [];
+let pods: Pod[] = [];
 let parts: Particle[] = [];
+let booms: Boom[] = [];
 let popups: Popup[] = [];
-let flakes: { x: number; y: number; s: number; d: number }[] = [];
 
-type Mount = "none" | "moka" | "panettone";
+type Mount = "none" | "ufo" | "warp";
 const P = {
-  x: 0, // posizione sullo schermo, fissa
+  x: 0,
   y: 0,
   vy: 0,
   mount: "none" as Mount,
   mountT: 0,
-  zamp: 0,
+  magnet: 0,
+  shield: false,
   inv: 0,
-  sx: 1,
-  sy: 1,
-  rot: 0,
   ground: false,
-  dvx: 0, // velocità di rotolamento da morta
+  dvx: 0,
   dyingT: 0,
+  rot: 0,
   spin: 0,
+  runT: 0,
+  thrusting: false,
 };
 
 type State = "title" | "play" | "dying" | "over";
 let state: State = "title";
 let camX = 0;
-let speed = 120;
+let speed = 170;
 let speedMul = 1;
 let dist = 0;
-let delivered = 0; // punti dalle consegne
-let sack = 0;
-let streak = 0;
-let deliveries = 0;
-let candiesTotal = 0;
+let pts = 0; // punti oltre ai metri
+let mult = 1;
+let streak = 0; // anelli di fila
+let gemsTotal = 0;
 let best = loadBest();
 let clock = 0;
 let shake = 0;
 let flash = 0;
-let flashColor = "#fff";
+let flashColor: Col = C.W;
 let hitstop = 0;
 let overDelay = 0;
 let overLine = "";
 let nextX = 0;
-let nextChimney = 0;
-let nextHouse = 0;
-let rocketT = 0;
+let nextRing = 0;
+let probeT = 0;
+let beamT = 0;
 let lastZone = 0;
 let banner = 0;
 let bannerText = "";
-let boxCooldown = 0;
+let bannerSub = "";
+let podCooldown = 0;
 let autopilot = false;
 let wasHeld = false;
 let godMode = false; // solo test in locale
+let lastKill = "";
 
-const OVER_LINES = [
-  "LA CALZA RESTA VUOTA",
-  "SCOPA DA REVISIONARE",
-  "CI VEDIAMO IL 6 GENNAIO",
-  "CARBONE PER TUTTI",
-  "LA BEFANA VIEN DI NOTTE...",
-  "...STANOTTE SI E' FERMATA",
+const OVER_LINES = ["HOUSTON, ABBIAMO UN MICIO", "SETTE VITE, NE RESTANO SEI", "LO SPAZIO NON PERDONA", "IL LASER ERA ACCESO", "MIAO DI SCONFORTO", "RICALCOLO DELLA ROTTA..."];
+const NEAR_WORDS = ["PER UN PELO!", "BAFFI SALVI!", "SFIORATO!", "UHH!"];
+
+// ---------- missioni della corsa ----------
+type Mission = { id: string; text: string; goal: number; v: number; done: boolean };
+const POOL: [string, string, number][] = [
+  ["gems", "RACCOGLI 150 CRISTALLI", 150],
+  ["near", "5 SFIORATI", 5],
+  ["rings", "3 ANELLI DI FILA", 3],
+  ["dist", "ARRIVA A 1200 M", 1200],
+  ["pods", "APRI 2 CAPSULE", 2],
+  ["smash", "SFONDA 4 OSTACOLI", 4],
+  ["air", "400 M SENZA TOCCARE TERRA", 400],
+  ["ground", "CORRI 100 M A TERRA", 100],
 ];
-const NEAR_WORDS = ["PELO!", "UHH!", "PER UN SOFFIO!", "SCIALLE SALVO!"];
-
-function D() {
-  return clamp(dist / 2500, 0, 1);
+let missions: Mission[] = [];
+const stat = { near: 0, pods: 0, smash: 0, air: 0, ground: 0, groundRun: 0, airRun: 0, bestStreak: 0 };
+function newMissions() {
+  const pool = [...POOL];
+  missions = [];
+  for (let i = 0; i < 3; i++) {
+    const [id, text, goal] = pool.splice(Math.floor(rnd() * pool.length), 1)[0];
+    missions.push({ id, text, goal, v: 0, done: false });
+  }
+}
+function checkMissions() {
+  if (state !== "play" || autopilot) return;
+  for (const m of missions) {
+    if (m.done) continue;
+    m.v = { gems: gemsTotal, near: stat.near, rings: stat.bestStreak, dist: Math.floor(dist), pods: stat.pods, smash: stat.smash, air: Math.floor(stat.air), ground: Math.floor(stat.ground) }[m.id] ?? 0;
+    if (m.v >= m.goal) {
+      m.done = true;
+      pts += 250;
+      sfx.mission();
+      popup(P.x + camX, CEIL + 50, "MISSIONE COMPIUTA +250", C.N4, true);
+    }
+  }
 }
 
+const D = () => clamp(dist / 3000, 0, 1);
+
 function reset() {
-  lights = [];
-  rockets = [];
-  drones = [];
-  candies = [];
-  boxes = [];
-  chimneys = [];
-  houses = [];
+  gates = [];
+  rocks = [];
+  probes = [];
+  beams = [];
+  gems = [];
+  rings = [];
+  pods = [];
   parts = [];
+  booms = [];
   popups = [];
   camX = 0;
-  speed = 120;
+  speed = 170;
   speedMul = 1;
   dist = 0;
-  delivered = 0;
-  sack = 0;
+  pts = 0;
+  mult = 1;
   streak = 0;
-  deliveries = 0;
-  candiesTotal = 0;
-  P.x = Math.round(VW * (VW < 260 ? 0.24 : 0.28));
-  P.y = ROOF - 9;
+  gemsTotal = 0;
+  for (const k of Object.keys(stat) as (keyof typeof stat)[]) stat[k] = 0;
+  P.x = Math.round(VW * (VW < 400 ? 0.22 : 0.26));
+  P.y = FLOOR - 13;
   P.vy = 0;
   P.mount = "none";
   P.mountT = 0;
-  P.zamp = 0;
+  P.magnet = 0;
+  P.shield = false;
   P.inv = 0;
-  P.sx = P.sy = 1;
   P.rot = 0;
   P.spin = 0;
   P.ground = true;
-  nextX = VW + 60;
-  nextChimney = VW * 2.2;
-  nextHouse = -20;
-  rocketT = 8;
+  nextX = VW + 80;
+  nextRing = VW * 2.4;
+  probeT = 7;
+  beamT = 12;
   lastZone = 0;
   banner = 0;
-  boxCooldown = 300;
+  podCooldown = 2200;
   hitstop = 0;
-  setZampogna(false);
-  flakes = Array.from({ length: 70 }, () => ({ x: rand(0, VW), y: rand(0, VH), s: rand(0.3, 1), d: rand(0, 6) }));
+  setUfo(false);
+  setKey(0);
+  beam(false);
+  newMissions();
   fillWorld();
 }
 
 // ---------- generazione ----------
+const bandTop = () => CEIL + 4;
+const bandBot = () => FLOOR - 4;
 function fillWorld() {
-  while (nextHouse < camX + VW * 2.2) {
-    const w = rint(40, 86);
-    const z = zoneOf((nextHouse + w / 2) / 10);
-    houses.push({ x: nextHouse, w, wall: pick(z.wall), style: rint(0, 3), seed: rnd() * 1000 });
-    nextHouse += w;
-  }
-  while (nextChimney < camX + VW * 2) {
-    chimneys.push({ x: nextChimney, state: "wait", puff: 0 });
-    nextChimney += rand(620, 900) + D() * 150;
-  }
   // la pausa tra un gruppo e l'altro è in tempo, non in pixel: a tutta velocità resta giocabile
-  while (nextX < camX + VW + 80) nextX += spawnPattern(nextX) + speed * rand(0.6, 1) * (1 - D() * 0.25);
+  while (nextX < camX + VW + 100) {
+    if (nextRing < nextX + 160 && dist > 30) {
+      const rx = Math.max(nextRing, nextX + 30);
+      const ry = Math.round(rand(bandTop() + 40, bandBot() - 40));
+      rings.push({ x: rx, y: ry, state: "wait" });
+      gemLine(rx - 90, ry, 6);
+      nextX = rx + 70 + speed * 0.3;
+      nextRing = rx + rand(1300, 1800) + D() * 300;
+      continue;
+    }
+    nextX += spawnPattern(nextX) + speed * rand(0.55, 0.95) * (1 - D() * 0.3);
+  }
 }
 
-const bandTop = () => CEIL + 6;
-const bandBot = () => ROOF - 4;
-// le luminarie non chiudono la corsia bassa sopra un camino
-function nearChimney(x0: number, x1: number) {
-  return chimneys.some((c) => c.x > x0 - 50 && c.x < x1 + 50);
-}
-function addLight(x: number, y: number, len: number, ang: number, spin = 0) {
+function addGate(x: number, y: number, len: number, ang: number, o: Partial<Gate> = {}) {
   const hy = (Math.abs(Math.sin(ang)) * len) / 2;
-  if (!spin && y + hy > ROOF - 46 && nearChimney(x - len / 2, x + len / 2)) y = ROOF - 46 - hy;
   y = clamp(y, bandTop() + hy, bandBot() - hy);
-  lights.push({ x, y, len, ang, spin, near: false, done: false, dead: 0 });
+  gates.push({ x, y, len, ang, spin: 0, arc: false, period: 0, on: 0, phase: 0, anchor: 0, near: false, done: false, dead: false, ...o });
 }
-function candyLine(x: number, y: number, n: number, dy = 0) {
-  for (let i = 0; i < n; i++) candies.push({ x: x + i * 11, y: clamp(y + dy * i, bandTop() + 4, bandBot() - 6), c: i % CANDY.length, taken: false, vx: 0, vy: 0, magnet: false });
-  return n * 11;
+function gemLine(x: number, y: number, n: number, dy = 0) {
+  for (let i = 0; i < n; i++) gems.push({ x: x + i * 14, y: clamp(y + dy * i, bandTop() + 6, bandBot() - 8), big: false, taken: false, magnet: false });
+  return n * 14;
 }
 const SHAPES = [
-  [".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."], // cuore
-  ["...#...", "..###..", "#######", ".#####.", ".##.##.", "#.....#"], // stella
-  ["######", "#.....", "#####.", "#....#", "#....#", ".####."], // 6 (gennaio)
+  ["..#..", ".###.", "#####", ".###.", "..#.."], // rombo
+  ["#...#", "##.##", "#####", "#.#.#", "#####", ".###."], // testa di gatto
+  ["..#..", "..#..", "#####", ".###.", ".#.#.", "#...#"], // stella
+  [".#.#.", "#####", "#####", ".###.", "..#.."], // cuore
 ];
 
 function spawnPattern(x: number): number {
   const d = D();
   const H = bandBot() - bandTop();
   const r = rnd();
-  // regalo (power-up) ogni tanto
-  if (boxCooldown <= 0 && x > 900) {
-    boxCooldown = rand(1400, 2100);
+  // capsula dei potenziamenti ogni tanto
+  if (podCooldown <= 0 && x > 1400) {
+    podCooldown = rand(2000, 3000);
     const y = rand(bandTop() + 30, bandBot() - 40);
-    boxes.push({ x, y, taken: false });
-    candyLine(x + 30, y, 5);
+    pods.push({ x, y, taken: false });
+    gemLine(x + 30, y, 4);
     return 90;
   }
-  if (r < 0.26) {
-    // formazione di caramelle
+  if (r < 0.24 || x < VW * 1.6) {
+    // formazione di cristalli
     const k = rnd();
-    const y = rand(bandTop() + 20, bandBot() - 30);
-    if (k < 0.35) return candyLine(x, y, rint(8, 14));
-    if (k < 0.65) {
+    const y = rand(bandTop() + 24, bandBot() - 40);
+    if (k < 0.3) return gemLine(x, y, rint(8, 14));
+    if (k < 0.6) {
       const n = rint(12, 18);
-      const amp = rand(16, 34);
-      for (let i = 0; i < n; i++) candies.push({ x: x + i * 10, y: clamp(y + Math.sin(i * 0.55) * amp, bandTop() + 4, bandBot() - 6), c: i % 6, taken: false, vx: 0, vy: 0, magnet: false });
-      return n * 10;
+      const amp = rand(20, 44);
+      for (let i = 0; i < n; i++) gems.push({ x: x + i * 13, y: clamp(y + Math.sin(i * 0.5) * amp, bandTop() + 6, bandBot() - 8), big: false, taken: false, magnet: false });
+      return n * 13;
     }
     const sh = pick(SHAPES);
-    const y0 = clamp(y - 25, bandTop() + 4, bandBot() - 62);
+    const y0 = clamp(y - 30, bandTop() + 6, bandBot() - sh.length * 14 - 4);
     sh.forEach((row, ry) =>
       [...row].forEach((ch, rx) => {
-        if (ch === "#") candies.push({ x: x + rx * 10, y: y0 + ry * 10, c: ry % 6, taken: false, vx: 0, vy: 0, magnet: false });
+        if (ch === "#") gems.push({ x: x + rx * 14, y: y0 + ry * 14, big: rx === 2 && ry === 2, taken: false, magnet: false });
       }),
     );
-    return sh[0].length * 10;
+    return sh[0].length * 14;
   }
-  if (r < 0.5) {
-    // una luminaria, a volte rotante
-    const len = rand(44, 66) + d * 30;
+  if (r < 0.44) {
+    // una barriera, a volte rotante
+    const len = rand(60, 92) + d * 40;
     const ang = pick([0, Math.PI / 2, Math.PI / 2, Math.PI / 4, -Math.PI / 4]);
-    const spin = d > 0.25 && rnd() < 0.3 ? pick([-1, 1]) * rand(1.2, 2 + d) : 0;
-    addLight(x + 20, rand(bandTop(), bandBot()), spin ? len * 0.9 : len, ang, spin);
-    if (rnd() < 0.6) candyLine(x - 10, rnd() < 0.5 ? bandTop() + 10 : bandBot() - 12, 5);
-    return 50;
+    const spin = d > 0.2 && rnd() < 0.35 ? pick([-1, 1]) * rand(1, 1.8 + d) : 0;
+    addGate(x + 30, rand(bandTop(), bandBot()), spin ? len * 0.85 : len, ang, { spin });
+    if (rnd() < 0.6) gemLine(x - 10, rnd() < 0.5 ? bandTop() + 14 : bandBot() - 16, 5);
+    return 60;
   }
-  if (r < 0.66) {
+  if (r < 0.56) {
     // porta: due verticali, si passa nel buco
-    const gap = 62 - d * 12;
-    const mid = rand(bandTop() + gap / 2 + 20, bandBot() - gap / 2 - 20);
+    const gap = 84 - d * 16;
+    const mid = rand(bandTop() + gap / 2 + 24, bandBot() - gap / 2 - 24);
     const l1 = mid - gap / 2 - bandTop();
     const l2 = bandBot() - (mid + gap / 2);
-    if (l1 > 16) addLight(x + 10, bandTop() + l1 / 2, l1, Math.PI / 2);
-    if (l2 > 16) addLight(x + 10, bandBot() - l2 / 2, l2, Math.PI / 2);
-    candyLine(x - 22, mid, 6);
-    return 50;
+    if (l1 > 20) addGate(x + 14, bandTop() + l1 / 2, l1, Math.PI / 2);
+    if (l2 > 20) addGate(x + 14, bandBot() - l2 / 2, l2, Math.PI / 2);
+    gemLine(x - 30, mid, 6);
+    return 60;
+  }
+  if (r < 0.68) {
+    // archi elettrici a intermittenza: colonne dal suolo e dal soffitto
+    const n = d > 0.35 ? 3 : 2;
+    const gap = Math.max(110, speed * 0.75);
+    const period = 2.2 - d * 0.5;
+    for (let i = 0; i < n; i++) {
+      const fromTop = i % 2 === 1;
+      const len = H * rand(0.5, 0.62);
+      addGate(x + i * gap, fromTop ? bandTop() - 4 + len / 2 : bandBot() + 4 - len / 2, len + 8, Math.PI / 2, { arc: true, period, on: period * 0.5, phase: -i * 0.35, anchor: fromTop ? -1 : 1 });
+    }
+    return n * gap;
   }
   if (r < 0.8) {
     // slalom: alto, basso, alto
     const n = d > 0.4 ? 3 : 2;
-    const len = H * 0.48;
-    const gap = Math.max(85, speed * 0.85);
+    const len = H * 0.5;
+    const gap = Math.max(120, speed * 0.85);
     const first = rnd() < 0.5 ? 0 : 1;
     for (let i = 0; i < n; i++) {
       const top = i % 2 === first;
-      addLight(x + i * gap, top ? bandTop() + len / 2 : bandBot() - len / 2, len, Math.PI / 2);
+      addGate(x + i * gap, top ? bandTop() + len / 2 : bandBot() - len / 2, len, Math.PI / 2);
     }
     return n * gap;
   }
-  if (r < 0.9 && dist > 500) {
-    // droni delle consegne rapide (concorrenza)
-    const n = d > 0.5 ? 2 : 1;
+  if (r < 0.92 && dist > 250) {
+    // sciame di asteroidi che vengono incontro
+    const n = rint(3, 4 + Math.round(d * 3));
     for (let i = 0; i < n; i++) {
-      const y0 = rand(bandTop() + 30, bandBot() - 30);
-      drones.push({ x: x + i * 70, y0, y: y0, amp: rand(20, 40), freq: rand(1.5, 2.5), t: rnd() * 6, dead: false, near: false, done: false });
+      const size = rnd() < 0.3 ? 2 : rnd() < 0.6 ? 1 : 0;
+      const rr = [7, 11, 16][size];
+      rocks.push({ x: x + i * rand(60, 90), y: rand(bandTop() + rr, bandBot() - rr), vx: -rand(20, 60 + d * 40), vy: rand(-28, 28), r: rr, size, rot: rnd() * 6.28, vr: rand(-2.5, 2.5), dead: false, near: false, done: false });
     }
-    candyLine(x, bandTop() + 12, 4);
-    return n * 70;
+    return n * 75;
   }
   // scala di diagonali
-  const gap = Math.max(60, speed * 0.55);
-  for (let i = 0; i < 3; i++) addLight(x + i * gap, bandTop() + H * (0.25 + i * 0.25), 46, Math.PI / 4 * (i % 2 ? -1 : 1));
+  const gap = Math.max(80, speed * 0.55);
+  for (let i = 0; i < 3; i++) addGate(x + i * gap, bandTop() + H * (0.25 + i * 0.25), 62, (Math.PI / 4) * (i % 2 ? -1 : 1));
   return gap * 3;
 }
 
 // ---------- effetti ----------
-function burst(x: number, y: number, colors: string[] | string, n: number, sp = 120, grav = 300, size = 2, kind: Particle["kind"] = "sq") {
+function burst(x: number, y: number, colors: readonly string[], n: number, sp = 140, grav = 260, size = 1, kind: Particle["kind"] = "sq") {
   for (let i = 0; i < n; i++) {
     const a = rnd() * Math.PI * 2;
     const s = sp * (0.3 + rnd() * 0.7);
-    const life = rand(0.35, 0.9);
-    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life, max: life, color: Array.isArray(colors) ? pick(colors) : colors, size, grav, kind });
+    const life = rand(0.3, 0.8);
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life, max: life, color: pick(colors), size, grav, kind });
   }
 }
-// i popup vivono sullo schermo: nascono dove succede la cosa, poi salgono fermi
-function popup(x: number, y: number, text: string, color: string, big = false) {
+// i popup vivono sullo schermo: nascono dove succede la cosa, poi salgono
+function popup(x: number, y: number, text: string, color: Col, big = false) {
   popups.push({ x: x - camX, y, text, color, t: 0, big });
 }
-function firework(x: number, y: number) {
-  const col = pick(CANDY);
-  burst(x, y, [col, "#ffffff", col], 40, 160, 80, 2, "star");
-  flash = 0.15;
-  flashColor = col;
+function explode(x: number, y: number, big = true) {
+  booms.push({ x, y, t: 0 });
+  burst(x, y, SPARK, big ? 26 : 12, big ? 200 : 140, 180, 1, "spark");
+  for (let i = 0; i < (big ? 6 : 3); i++) parts.push({ x: x + rand(-6, 6), y: y + rand(-6, 6), vx: rand(-40, 40), vy: rand(-50, -10), life: 0.9, max: 0.9, color: pick([C.G2, C.S4, C.G3]), size: rint(2, 4), grav: -20, kind: "smoke" });
 }
 
 // ---------- partita ----------
@@ -730,8 +518,9 @@ function startGame() {
   reset();
   state = "play";
   wasHeld = false;
-  banner = 2.6;
-  bannerText = ZONES[0].name;
+  banner = 4;
+  bannerText = BIOMES[0].name;
+  bannerSub = "SETTORE 1";
   startMusic();
 }
 function toTitle() {
@@ -741,49 +530,54 @@ function toTitle() {
   showForm(true);
 }
 
-function hit(kind: "zap" | "boom" | "drone") {
-  if (state !== "play" || P.inv > 0 || godMode) return;
-  if (P.mount === "moka") return;
-  if (P.mount === "panettone") {
-    // il panettone fa da scudo: scoppia e lei ne esce
+function hit(kind: "zap" | "boom" | "rock") {
+  if (state !== "play" || P.inv > 0 || godMode || autopilot) return;
+  if (P.mount === "warp") return;
+  if (P.mount === "ufo") {
+    // l'UFO salta in aria e il gatto ne esce
     P.mount = "none";
+    setUfo(false);
     P.inv = 1.6;
-    P.vy = -160;
-    sfx.pop();
-    burst(P.x + camX, P.y - 16, ["#a8561f", "#f3cf6a", "#3a1630", "#e9e6f2", "#3e5aa8"], 50, 200, 400, 2);
+    P.vy = -260;
+    sfx.boom();
+    explode(P.x + camX, P.y);
     shake = 0.35;
     hitstop = 0.08;
-    popup(P.x + camX, P.y - 30, "PANETTONE ESPLOSO!", "#f3cf6a");
+    popup(P.x + camX, P.y - 30, "UFO PERSO!", C.T4);
+    return;
+  }
+  if (P.shield) {
+    P.shield = false;
+    P.inv = 1.3;
+    sfx.pop();
+    burst(P.x + camX, P.y, [C.T4, C.T5, C.W], 40, 220, 0, 1, "spark");
+    shake = 0.25;
+    hitstop = 0.06;
+    popup(P.x + camX, P.y - 30, "BOLLA SCOPPIATA!", C.T5);
     return;
   }
   die(kind);
 }
 
-let lastKill = "";
-function die(kind: "zap" | "boom" | "drone") {
+function die(kind: "zap" | "boom" | "rock") {
   lastKill = kind;
   state = "dying";
   thrust(false);
+  beam(false);
   if (kind === "zap") sfx.zap();
   else sfx.boom();
-  sfx.thud();
+  sfx.meow();
   P.dvx = speed * speedMul;
-  P.vy = -180;
+  P.vy = -260;
   P.spin = 9;
   P.dyingT = 0;
   shake = 0.6;
-  hitstop = 0.18;
-  flash = 0.35;
-  flashColor = kind === "zap" ? "#bfe8ff" : "#ffb04a";
-  burst(P.x + camX, P.y, kind === "zap" ? ["#ffffff", "#9fe0ff", "#5ec8ff"] : FIRE, 40, 200, 300, 2, "star");
-  if (sack > 0) {
-    // il sacco si apre: caramelle dappertutto
-    for (let i = 0; i < Math.min(sack, 40); i++)
-      parts.push({ x: P.x + camX - 6, y: P.y, vx: rand(-60, 160), vy: rand(-220, -60), life: 1.4, max: 1.4, color: pick(CANDY), size: 3, grav: 500, kind: "candy" });
-    popup(P.x + camX, Math.max(46, P.y - 26), `PERSE ${sack} CARAMELLE`, "#ff8a8a");
-    sack = 0;
-  }
-  setZampogna(false);
+  hitstop = 0.16;
+  flash = 0.25;
+  flashColor = kind === "zap" ? C.T5 : C.F6;
+  if (kind === "zap") burst(P.x + camX, P.y, ZAPC, 40, 220, 200, 1, "spark");
+  else explode(P.x + camX, P.y);
+  setUfo(false);
 }
 
 function gameOver() {
@@ -796,7 +590,7 @@ function gameOver() {
   }
   lb = null;
   lbState = "loading";
-  const run = sc > 0 ? submit(sc, Math.floor(dist), deliveries) : Promise.resolve(null);
+  const run = sc > 0 ? submit(sc, Math.floor(dist), stat.bestStreak) : Promise.resolve(null);
   run
     .then(() => board(5))
     .then((b) => {
@@ -808,59 +602,45 @@ function gameOver() {
   overDelay = 0.9;
   pressQueued = false;
 }
-const score = () => Math.floor(dist) + delivered;
+const score = () => Math.floor(dist) + pts;
 
-function giveBox() {
-  const opts: ("moka" | "panettone" | "zampogna")[] = [];
-  if (P.mount === "none") opts.push("moka", "panettone");
-  if (P.zamp <= 0) opts.push("zampogna");
-  sfx.box();
-  burst(P.x + camX, P.y, CANDY, 30, 160, 100, 2, "star");
-  flash = 0.2;
-  flashColor = "#ffe9a8";
-  if (!opts.length) {
-    delivered += 100;
-    popup(P.x + camX, P.y - 20, "+100", "#ffd34a");
+type Power = "shield" | "magnet" | "ufo" | "warp";
+function givePod(force?: Power) {
+  const opts: Power[] = [];
+  if (P.mount === "none") opts.push("ufo", "warp");
+  if (!P.shield) opts.push("shield");
+  if (P.magnet <= 0) opts.push("magnet");
+  sfx.pod();
+  stat.pods++;
+  burst(P.x + camX, P.y, [C.M4, C.M5, C.M6, C.W], 30, 180, 80, 1, "plus");
+  flash = 0.12;
+  flashColor = C.M6;
+  if (!opts.length && !force) {
+    pts += 100;
+    popup(P.x + camX, P.y - 20, "+100", C.F6);
     return;
   }
-  const o = pick(opts);
-  if (o === "moka") {
-    P.mount = "moka";
-    P.mountT = 4.2;
-    sfx.moka();
-    popup(P.x + camX, P.y - 26, "MOKA TURBO!", "#e6e8f0", true);
-  } else if (o === "panettone") {
-    P.mount = "panettone";
-    P.mountT = 16;
-    sfx.puff();
-    popup(P.x + camX, P.y - 26, "PANETTONE VOLANTE!", "#f3cf6a", true);
+  const o = force ?? pick(opts);
+  if (o === "ufo") {
+    P.mount = "ufo";
+    P.mountT = 14;
+    setUfo(true);
+    sfx.ufo();
+    popup(P.x + camX, P.y - 30, "UFO!", C.T5, true);
+  } else if (o === "warp") {
+    P.mount = "warp";
+    P.mountT = 4.5;
+    sfx.warp();
+    popup(P.x + camX, P.y - 30, "IPERSPAZIO!", C.F6, true);
+  } else if (o === "shield") {
+    P.shield = true;
+    sfx.shield();
+    popup(P.x + camX, P.y - 30, "BOLLA SCUDO!", C.T5, true);
   } else {
-    P.zamp = 9;
-    setZampogna(true);
-    popup(P.x + camX, P.y - 26, "ZAMPOGNA MAGNETICA!", "#62e08a", true);
+    P.magnet = 10;
+    sfx.shield();
+    popup(P.x + camX, P.y - 30, "CALAMITA!", C.M5, true);
   }
-}
-
-function deliver(c: Chimney) {
-  c.state = "done";
-  c.puff = 1;
-  if (sack <= 0) {
-    popup(c.x, ROOF - 40, "SACCO VUOTO", "#a9a3c8");
-    return;
-  }
-  streak = Math.min(streak + 1, 9);
-  const pts = sack * 10 * streak;
-  delivered += pts;
-  deliveries++;
-  sfx.deliver(streak);
-  for (let i = 0; i < Math.min(sack, 30); i++)
-    parts.push({ x: P.x + camX - 6, y: P.y, vx: (c.x - (P.x + camX)) * 1.4 + rand(-30, 30), vy: rand(-200, -80), life: 0.7, max: 0.7, color: pick(CANDY), size: 3, grav: 520, kind: "candy" });
-  popup(c.x, ROOF - 46, `+${pts}`, "#ffd34a", true);
-  if (streak > 1) popup(c.x, ROOF - 62, `CONSEGNA x${streak}`, "#62e08a");
-  else popup(c.x, ROOF - 62, "CONSEGNATO!", "#62e08a");
-  firework(c.x, ROOF - 70);
-  shake = Math.max(shake, 0.12);
-  sack = 0;
 }
 
 // ---------- update ----------
@@ -895,29 +675,36 @@ function update(dt: number) {
   simulate(dt);
 }
 
+function hitCenter() {
+  if (P.mount === "ufo") return { x: P.x + camX, y: P.y - 2, r: 12 };
+  return { x: P.x + camX, y: P.y - 1, r: 7 };
+}
+
 function simulate(dt: number) {
   const playing = state === "play";
-  // velocità: cresce con la distanza, la moka la raddoppia
-  speed = 120 + Math.min(180, dist * 0.055);
-  speedMul = lerp(speedMul, P.mount === "moka" ? 2.1 : 1, 1 - Math.exp(-dt * 4));
+  speed = 170 + Math.min(220, dist * 0.07);
+  speedMul = lerp(speedMul, P.mount === "warp" ? 2.2 : 1, 1 - Math.exp(-dt * 4));
   let vx = speed * speedMul;
   if (state === "dying") {
-    P.dvx = Math.max(0, P.dvx - (P.ground ? 260 : 60) * dt);
+    P.dvx = Math.max(0, P.dvx - (P.ground ? 300 : 60) * dt);
     vx = P.dvx;
   }
   camX += vx * dt;
   dist = camX / 10;
-  boxCooldown -= vx * dt;
+  podCooldown -= vx * dt;
   setTempo(clamp(dist / 3000, 0, 1));
 
-  // cambio città
+  // cambio settore
   const zi = zoneIdx(dist);
   if (zi !== lastZone) {
     lastZone = zi;
     if (playing) {
-      banner = 3;
-      bannerText = zoneOf(dist).name;
+      banner = 3.5;
+      bannerText = BIOMES[biomeOf(zi)].name;
+      bannerSub = `SETTORE ${zi + 1}`;
       sfx.zone();
+      setKey(biomeOf(zi));
+      pts += 100;
     }
   }
   banner -= dt;
@@ -926,62 +713,94 @@ function simulate(dt: number) {
   const h = held() || (autopilot && autoHold());
   const edge = pressQueued;
   pressQueued = false;
-  if (playing || state === "title") updatePlayer(dt, h, edge);
+  if (playing || state === "title") updatePlayer(dt, h, edge, vx);
   else updateDying(dt);
 
-  // mondo
   if (state !== "dying" || P.dvx > 0) fillWorld();
-  const px = P.x + camX;
-  const hitR = P.mount === "panettone" ? 11 : P.mount === "moka" ? 9 : 6;
-  const hcx = px + 1;
-  const hcy = P.mount === "panettone" ? P.y - 6 : P.y + (P.mount === "moka" ? 4 : 0);
+  const hc = hitCenter();
   const canHit = playing && !autopilot;
+  const warp = P.mount === "warp";
+  const smash = (x: number, y: number) => {
+    explode(x, y, false);
+    sfx.smash();
+    shake = Math.max(shake, 0.15);
+    pts += 25;
+    stat.smash++;
+    popup(x, y - 12, "+25", C.F6);
+  };
 
-  for (const l of lights) {
-    if (l.dead > 0) {
-      l.dead -= dt;
-      continue;
-    }
+  // barriere e archi
+  for (const l of gates) {
+    if (l.dead) continue;
     l.ang += l.spin * dt;
-    if (l.x < camX - 80 || l.x > camX + VW + 80) continue;
-    const ax = l.x - (Math.cos(l.ang) * l.len) / 2;
-    const ay = l.y - (Math.sin(l.ang) * l.len) / 2;
-    const bx = l.x + (Math.cos(l.ang) * l.len) / 2;
-    const by = l.y + (Math.sin(l.ang) * l.len) / 2;
-    const d = segDist(hcx, hcy, ax, ay, bx, by);
-    if (canHit && d < hitR + 3) {
-      if (P.mount === "moka") {
-        l.dead = 99;
-        burst(l.x, l.y, CANDY, 30, 180, 200, 2, "star");
-        sfx.zap();
-        shake = 0.2;
-        delivered += 25;
-        popup(l.x, l.y - 10, "+25", "#ffd34a");
+    if (l.x < camX - 120 || l.x > camX + VW + 120) continue;
+    const live = !l.arc || arcOn(l) > 0;
+    const ca = Math.cos(l.ang);
+    const sa = Math.sin(l.ang);
+    const ax = l.x - (ca * l.len) / 2;
+    const ay = l.y - (sa * l.len) / 2;
+    const bx = l.x + (ca * l.len) / 2;
+    const by = l.y + (sa * l.len) / 2;
+    const d = segDist(hc.x, hc.y, ax, ay, bx, by);
+    if (canHit && live && d < hc.r + 2) {
+      if (warp) {
+        l.dead = true;
+        smash(l.x, l.y);
       } else hit("zap");
-    } else if (d < hitR + 13) l.near = true;
-    if (canHit && !l.done && l.near && Math.max(ax, bx) < hcx - 12) {
+    } else if (live && d < hc.r + 14) l.near = true;
+    if (canHit && !l.done && l.near && Math.max(ax, bx) < hc.x - 14) {
       l.done = true;
-      nearMiss(hcx, hcy);
+      nearMiss(hc.x, hc.y);
+    }
+    if (live && rnd() < dt * 8) {
+      const t = rnd();
+      parts.push({ x: lerp(ax, bx, t), y: lerp(ay, by, t), vx: rand(-40, 40), vy: rand(-60, 20), life: 0.25, max: 0.25, color: pick(l.arc ? ZAPC : SPARK), size: 1, grav: 200, kind: "sq" });
     }
   }
-  lights = lights.filter((l) => l.x > camX - 120);
+  gates = gates.filter((l) => l.x > camX - 160);
 
-  // razzi di capodanno
-  if (playing && !autopilot && dist > 120) {
-    rocketT -= dt;
-    if (rocketT <= 0) {
-      const n = D() > 0.5 && rnd() < 0.4 ? rint(2, 3) : 1;
-      for (let i = 0; i < n; i++)
-        rockets.push({ y: n > 1 ? lerp(bandTop() + 16, bandBot() - 10, i / (n - 1)) : P.y, t: -i * 0.25, phase: "warn", x: VW + 30, near: false, dead: false });
-      rocketT = rand(4.5, 8) - D() * 2.5;
+  // asteroidi alla deriva
+  for (const r of rocks) {
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+    r.rot += r.vr * dt;
+    if (r.y < bandTop() + r.r || r.y > bandBot() - r.r) {
+      r.vy = -r.vy;
+      r.y = clamp(r.y, bandTop() + r.r, bandBot() - r.r);
+    }
+    if (r.dead) continue;
+    const dx = r.x - hc.x;
+    const dy = r.y - hc.y;
+    const dd = Math.hypot(dx, dy);
+    if (canHit && dd < r.r * 0.85 + hc.r) {
+      if (warp) {
+        r.dead = true;
+        smash(r.x, r.y);
+        burst(r.x, r.y, [C.R3, C.R4, C.R2], 14, 160, 200, 2);
+      } else hit("rock");
+    } else if (dd < r.r + hc.r + 14) r.near = true;
+    if (canHit && r.near && !r.done && dx < -r.r - 10) {
+      r.done = true;
+      nearMiss(hc.x, hc.y);
     }
   }
-  for (const r of rockets) {
+  rocks = rocks.filter((r) => r.x > camX - 60 && !r.dead);
+
+  // sonde cacciatrici: avviso sul bordo, aggancio, lancio
+  if (playing && !autopilot && dist > 150) {
+    probeT -= dt;
+    if (probeT <= 0) {
+      const n = D() > 0.45 && rnd() < 0.4 ? rint(2, 3) : 1;
+      for (let i = 0; i < n; i++) probes.push({ y: n > 1 ? lerp(bandTop() + 20, bandBot() - 16, i / (n - 1)) : P.y, t: -i * 0.3, phase: "warn", x: VW + 30, near: false, dead: false });
+      probeT = rand(5, 8.5) - D() * 2.5;
+    }
+  }
+  for (const r of probes) {
     r.t += dt;
     if (r.phase === "warn") {
-      if (r.t > 0 && rockets.length === 1) r.y = lerp(r.y, P.y, 1 - Math.exp(-dt * 3));
+      if (r.t > 0 && probes.length === 1) r.y = lerp(r.y, P.y, 1 - Math.exp(-dt * 3));
       if (r.t > 0 && Math.floor(r.t * 5) !== Math.floor((r.t - dt) * 5)) sfx.warn();
-      if (r.t > 1.4) {
+      if (r.t > 1.3) {
         r.phase = "lock";
         r.t = 0;
         sfx.lock();
@@ -990,182 +809,210 @@ function simulate(dt: number) {
       if (r.t > 0.45) {
         r.phase = "fly";
         r.t = 0;
-        sfx.rocket();
+        sfx.launch();
       }
     } else {
-      r.x -= (vx + 260) * dt;
-      if (rnd() < 0.9) parts.push({ x: r.x + camX + 10, y: r.y + rand(-1, 1), vx: rand(20, 60), vy: rand(-20, 20), life: 0.4, max: 0.4, color: pick(FIRE), size: rnd() < 0.3 ? 2 : 1, grav: 40, kind: "sq" });
+      r.x -= (vx + 300) * dt;
+      if (rnd() < 0.9) parts.push({ x: r.x + camX + 10, y: r.y + rand(-1, 1), vx: rand(20, 80), vy: rand(-20, 20), life: 0.35, max: 0.35, color: pick(SPARK), size: 1, grav: 0, kind: "sq" });
       const dx = r.x - P.x;
-      const dy = r.y - hcy;
-      if (canHit && !r.dead && Math.abs(dx) < hitR + 6 && Math.abs(dy) < hitR + 2) {
-        if (P.mount === "moka") {
+      const dy = r.y - hc.y;
+      if (canHit && !r.dead && Math.abs(dx) < hc.r + 8 && Math.abs(dy) < hc.r + 4) {
+        if (warp) {
           r.dead = true;
-          firework(r.x + camX, r.y);
-          sfx.boom();
-          delivered += 25;
+          smash(r.x + camX, r.y);
         } else hit("boom");
       }
-      if (Math.abs(dx) < 20 && Math.abs(dy) < hitR + 16) r.near = true;
-      if (canHit && r.near && !r.dead && dx < -20) {
+      if (Math.abs(dx) < 24 && Math.abs(dy) < hc.r + 18) r.near = true;
+      if (canHit && r.near && !r.dead && dx < -24) {
         r.near = false;
         r.dead = true;
-        nearMiss(hcx, hcy);
-      }
-      if (r.x < -40 && !r.dead) {
-        r.dead = true;
+        nearMiss(hc.x, hc.y);
       }
     }
   }
-  rockets = rockets.filter((r) => r.x > -40);
+  probes = probes.filter((r) => r.x > -40 && !(r.dead && r.x > P.x));
 
-  for (const dr of drones) {
-    dr.t += dt;
-    dr.y = dr.y0 + Math.sin(dr.t * dr.freq) * dr.amp;
-    if (dr.dead) continue;
-    const dx = dr.x - hcx;
-    const dy = dr.y - hcy;
-    if (canHit && Math.abs(dx) < hitR + 8 && Math.abs(dy) < hitR + 4) {
-      if (P.mount === "moka") {
-        dr.dead = true;
-        burst(dr.x, dr.y, ["#2a2a3a", "#c0c4d0", "#ff4d5e"], 25, 160, 400);
-        sfx.boom();
-        delivered += 25;
-      } else hit("drone");
-    } else if (Math.abs(dx) < 22 && Math.abs(dy) < hitR + 14) dr.near = true;
-    if (canHit && dr.near && !dr.done && dx < -20) {
-      dr.done = true;
-      nearMiss(hcx, hcy);
+  // raggi a tutto schermo: avviso, carica, fuoco
+  if (playing && !autopilot && dist > 500) {
+    beamT -= dt;
+    if (beamT <= 0 && !beams.length) {
+      const H = bandBot() - bandTop();
+      const lanes = [0.12, 0.37, 0.63, 0.88].map((f) => Math.round(bandTop() + H * f));
+      const k = D() > 0.5 && rnd() < 0.5 ? 2 : rnd() < 0.7 ? 1 : 0;
+      const skip = new Set<number>();
+      while (skip.size < 4 - (k + 1)) skip.add(rint(0, 3));
+      let chosen = lanes.filter((_, i) => !skip.has(i));
+      if (k === 0) chosen = [Math.round(clamp(P.y, bandTop() + 10, bandBot() - 10))];
+      for (const y of chosen) beams.push({ y, t: 0, phase: "warn", near: false });
+      beamT = rand(9, 14) - D() * 4;
     }
   }
-  drones = drones.filter((d) => d.x > camX - 60);
+  let firing = false;
+  for (const b of beams) {
+    b.t += dt;
+    if (b.phase === "warn" && b.t > 1.5) {
+      b.phase = "charge";
+      b.t = 0;
+      sfx.charge();
+    } else if (b.phase === "charge" && b.t > 0.4) {
+      b.phase = "fire";
+      b.t = 0;
+      sfx.fire();
+      shake = Math.max(shake, 0.12);
+    } else if (b.phase === "fire") {
+      firing = true;
+      if (b.t > 0.9) {
+        b.phase = "off";
+        b.t = 0;
+      }
+      const dy = Math.abs(b.y - hc.y);
+      if (canHit && dy < hc.r + 3) {
+        if (!warp) hit("zap");
+      } else if (dy < hc.r + 16) b.near = true;
+      if (rnd() < 0.6) parts.push({ x: camX + rand(0, VW), y: b.y + rand(-2, 2), vx: rand(-60, 60), vy: rand(-80, 80), life: 0.3, max: 0.3, color: pick(SPARK), size: 1, grav: 0, kind: "sq" });
+    } else if (b.phase === "off" && b.t > 0.35) b.t = 99;
+  }
+  if (beams.some((b) => b.phase === "off" && b.t > 90)) {
+    if (canHit && beams.some((b) => b.near)) nearMiss(hc.x, hc.y);
+    beams = beams.filter((b) => !(b.phase === "off"));
+  }
+  if (playing) beam(firing);
 
-  // caramelle (calamita con zampogna o moka)
-  const mag = P.zamp > 0 ? 95 : P.mount === "moka" ? 55 : 0;
-  for (const c of candies) {
+  // cristalli (calamita, UFO e razzo attirano)
+  const mag = P.magnet > 0 ? 120 : P.mount === "ufo" ? 70 : P.mount === "warp" ? 60 : 0;
+  for (const c of gems) {
     if (c.taken) continue;
-    const dx = hcx - c.x;
-    const dy = hcy - c.y;
+    const dx = hc.x - c.x;
+    const dy = hc.y - c.y;
     const d2 = dx * dx + dy * dy;
-    if (mag && d2 < mag * mag) c.magnet = true;
+    if (mag && d2 < mag * mag && state === "play") c.magnet = true;
     if (c.magnet) {
       const d = Math.sqrt(d2) || 1;
-      c.x += (dx / d) * 360 * dt + vx * dt * 0.8;
-      c.y += (dy / d) * 360 * dt;
+      c.x += (dx / d) * 420 * dt + vx * dt * 0.8;
+      c.y += (dy / d) * 420 * dt;
     }
-    if (state !== "dying" && d2 < (hitR + 6) * (hitR + 6)) {
+    if (state !== "dying" && d2 < (hc.r + 7) * (hc.r + 7)) {
       c.taken = true;
       if (autopilot) continue;
-      sack++;
-      candiesTotal++;
-      if (sack === 30 || sack === 60) popup(hcx, hcy - 20, sack === 30 ? "IL SACCO PESA!" : "SACCO STRAPIENO!", "#ff8a8a");
-      sfx.candy();
-      parts.push({ x: c.x, y: c.y, vx: 0, vy: -30, life: 0.25, max: 0.25, color: "#ffffff", size: 6, grav: 0, kind: "star" });
+      const v = (c.big ? 5 : 1) * mult;
+      gemsTotal += c.big ? 5 : 1;
+      pts += v * 5;
+      sfx.gem(c.big);
+      parts.push({ x: c.x, y: c.y, vx: 0, vy: -20, life: 0.22, max: 0.22, color: C.W, size: 5, grav: 0, kind: "plus" });
+      if (c.big) popup(c.x, c.y - 10, `+${v * 5}`, C.M6);
     }
   }
-  candies = candies.filter((c) => !c.taken && c.x > camX - 30);
+  gems = gems.filter((c) => !c.taken && c.x > camX - 30);
 
-  for (const b of boxes) {
+  for (const b of pods) {
     if (b.taken) continue;
-    if (Math.abs(b.x - hcx) < hitR + 8 && Math.abs(b.y - hcy) < hitR + 8 && state === "play" && !autopilot) {
+    if (Math.abs(b.x - hc.x) < hc.r + 9 && Math.abs(b.y - hc.y) < hc.r + 9 && state === "play" && !autopilot) {
       b.taken = true;
-      giveBox();
+      givePod();
     }
   }
-  boxes = boxes.filter((b) => !b.taken && b.x > camX - 30);
+  pods = pods.filter((b) => !b.taken && b.x > camX - 30);
 
-  // camini: si consegna passando basso sopra
-  for (const c of chimneys) {
-    c.puff = Math.max(0, c.puff - dt);
-    if (c.state !== "wait" || !playing || autopilot) continue;
-    if (px >= c.x) {
-      const low = hcy + 10 >= ROOF - 58;
-      if (low) deliver(c);
-      else {
-        c.state = "missed";
-        if (sack > 0 && streak > 0) {
-          popup(c.x, ROOF - 40, "CAMINO SALTATO", "#ff8a8a");
-          sfx.miss();
+  // anelli: dentro alza il moltiplicatore, fuori lo azzera
+  for (const r of rings) {
+    if (r.state !== "wait" || !playing || autopilot) continue;
+    if (hc.x >= r.x) {
+      if (Math.abs(hc.y - r.y) < 19) {
+        r.state = "done";
+        streak++;
+        stat.bestStreak = Math.max(stat.bestStreak, streak);
+        mult = Math.min(9, mult + 1);
+        pts += 50 * mult;
+        sfx.ring(mult);
+        burst(r.x, r.y, [C.F6, C.F7, C.N4, C.W], 28, 170, 40, 1, "plus");
+        popup(r.x, r.y - 34, `CRISTALLI X${mult}`, C.F6, true);
+        flash = 0.08;
+        flashColor = C.F7;
+      } else {
+        r.state = "missed";
+        if (mult > 1) {
+          popup(r.x, r.y - 34, "ANELLO MANCATO", C.F4);
+          sfx.ringMiss();
         }
+        mult = 1;
         streak = 0;
       }
     }
   }
-  chimneys = chimneys.filter((c) => c.x > camX - 60);
-  houses = houses.filter((hh) => hh.x + hh.w > camX - 40);
+  rings = rings.filter((r) => r.x > camX - 60);
 
+  checkMissions();
   updateFx(dt);
 }
 
+function arcOn(l: Gate) {
+  // >0 acceso, <0 sta per accendersi (scintille), 0 spento
+  const t = (((clock + l.phase) % l.period) + l.period) % l.period;
+  if (t < l.on) return 1;
+  if (t > l.period - 0.45) return -1;
+  return 0;
+}
+
 function autoHold() {
-  // pilota automatico per il titolo: ondeggia tra le luminarie
-  const target = lerp(bandTop() + 40, ROOF - 30, 0.5 + 0.45 * Math.sin(clock * 0.9));
+  // pilota automatico per il titolo: ondeggia
+  const target = lerp(bandTop() + 50, FLOOR - 40, 0.5 + 0.45 * Math.sin(clock * 0.8));
   return P.y > target;
 }
 
 function nearMiss(x: number, y: number) {
-  delivered += 10;
+  pts += 10;
+  stat.near++;
   sfx.nearMiss();
-  popup(x, y - 18, pick(NEAR_WORDS), "#9fe0ff");
+  popup(x, y - 22, pick(NEAR_WORDS), C.B4);
 }
 
-function updatePlayer(dt: number, h: boolean, edge: boolean) {
+function updatePlayer(dt: number, h: boolean, edge: boolean, vx: number) {
   P.inv = Math.max(0, P.inv - dt);
-  if (P.zamp > 0) {
-    P.zamp -= dt;
-    if (P.zamp <= 0) setZampogna(false);
-    if (rnd() < dt * 6) parts.push({ x: P.x + camX - 4, y: P.y - 6, vx: rand(-40, 10), vy: rand(-40, -20), life: 1, max: 1, color: pick(["#62e08a", "#ffd34a", "#ffffff"]), size: 1, grav: -10, kind: "note" });
-  }
+  if (P.magnet > 0) P.magnet -= dt;
   if (P.mount !== "none") {
     P.mountT -= dt;
     if (P.mountT <= 0) {
-      if (P.mount === "panettone") {
+      if (P.mount === "ufo") {
         sfx.pop();
-        burst(P.x + camX, P.y - 16, ["#a8561f", "#f3cf6a", "#3a1630"], 30, 160, 300);
-      } else burst(P.x + camX, P.y, ["#e6e8f0", "#a9adbd", "#ffffff"], 20, 120, 100);
+        burst(P.x + camX, P.y, [C.G4, C.G5, C.T4], 24, 140, 200);
+        setUfo(false);
+        P.vy = -150;
+      } else burst(P.x + camX, P.y, SPARK, 20, 120, 100);
       P.mount = "none";
       P.inv = 1;
     }
   }
-  const n = Math.min(sack, 60);
-  let grav = 760 + n * 4;
-  let up = 1000 - n * 6.5;
-  let maxUp = 230 - n * 1.3;
-  let maxDown = 300;
-  let bottom = 9;
-  let top = 10;
-  if (P.mount === "moka") {
-    grav = 560;
-    up = 980;
-    maxUp = 240;
-    bottom = 16;
-    top = 10;
-  }
-  if (P.mount === "panettone") {
-    grav = 300;
-    maxDown = 110;
-    bottom = 12;
-    top = 30;
+  let grav = 1100;
+  let up = 1550;
+  let maxUp = 330;
+  let maxDown = 420;
+  let bottom = 13;
+  let top = 17;
+  if (P.mount === "ufo") {
+    grav = 430;
+    maxDown = 170;
+    bottom = 14;
+    top = 20;
     if (edge) {
-      P.vy = -150 - (P.vy > 0 ? 0 : 20);
-      sfx.puff();
-      for (let i = 0; i < 8; i++) parts.push({ x: P.x + camX, y: P.y - 22, vx: rand(-30, 30), vy: rand(-60, -20), life: 0.5, max: 0.5, color: pick(FIRE), size: 2, grav: -40, kind: "sq" });
+      P.vy = -220;
+      sfx.hop();
+      for (let i = 0; i < 8; i++) parts.push({ x: P.x + camX + rand(-6, 6), y: P.y + 12, vx: rand(-40, 40), vy: rand(40, 100), life: 0.35, max: 0.35, color: pick([C.T4, C.T5, C.W]), size: 1, grav: 0, kind: "sq" });
     }
   }
-  const thrusting = h && P.mount !== "panettone";
+  if (P.mount === "warp") bottom = 9;
+  const thrusting = h && P.mount !== "ufo";
   if (thrusting) P.vy -= up * dt;
   P.vy += grav * dt * (thrusting ? 0.4 : 1);
   P.vy = clamp(P.vy, -maxUp, maxDown);
   P.y += P.vy * dt;
   const wasGround = P.ground;
   P.ground = false;
-  if (P.y > ROOF - bottom) {
-    if (!wasGround && P.vy > 120) {
-      P.sx = 1.3;
-      P.sy = 0.72;
+  if (P.y > FLOOR - bottom) {
+    if (!wasGround && P.vy > 150) {
       sfx.thud();
-      for (let i = 0; i < 8; i++) parts.push({ x: P.x + camX + rand(-8, 8), y: ROOF - 1, vx: rand(-80, 30), vy: rand(-50, -10), life: 0.4, max: 0.4, color: "#e9eef8", size: 1, grav: 200, kind: "sq" });
+      for (let i = 0; i < 10; i++) parts.push({ x: P.x + camX + rand(-8, 8), y: FLOOR - 1, vx: rand(-100, 40), vy: rand(-60, -10), life: 0.4, max: 0.4, color: pick([C.G5, C.G4, C.S6]), size: 1, grav: 200, kind: "sq" });
     }
-    P.y = ROOF - bottom;
+    P.y = FLOOR - bottom;
     P.vy = 0;
     P.ground = true;
   }
@@ -1174,51 +1021,61 @@ function updatePlayer(dt: number, h: boolean, edge: boolean) {
     P.vy = Math.max(P.vy, 0);
   }
   if (state === "play" && !autopilot) {
-    if (thrusting !== wasHeld) thrust(thrusting, P.mount === "moka" ? 1.4 : 1 - n * 0.004);
+    if (thrusting !== wasHeld) {
+      thrust(thrusting, P.mount === "warp" ? 1.4 : 1);
+      if (!thrusting) for (let i = 0; i < 3; i++) parts.push({ x: P.x + camX - 9, y: P.y + 10, vx: rand(-50, -10), vy: rand(-10, 10), life: 0.6, max: 0.6, color: pick([C.G4, C.G3]), size: 2, grav: -20, kind: "smoke" });
+    }
     wasHeld = thrusting;
+    const m = (vx * dt) / 10;
+    if (P.ground && P.mount === "none") {
+      stat.groundRun += m;
+      stat.ground = Math.max(stat.ground, stat.groundRun);
+      stat.airRun = 0;
+    } else {
+      stat.groundRun = 0;
+      stat.airRun += m;
+      stat.air = Math.max(stat.air, stat.airRun);
+    }
   }
-  // squash & stretch tornano a 1, inclinazione dalla velocità
-  P.sx = lerp(P.sx, 1 + clamp(-P.vy / 1400, -0.08, 0.1), 1 - Math.exp(-dt * 12));
-  P.sy = lerp(P.sy, 1 + clamp(P.vy / 1400, -0.1, 0.12) * -1, 1 - Math.exp(-dt * 12));
-  P.rot = lerp(P.rot, clamp(P.vy / 900, -0.25, 0.3), 1 - Math.exp(-dt * 10));
+  P.thrusting = thrusting;
+  // passi a terra
+  if (P.ground && P.mount === "none") {
+    const before = Math.floor(P.runT);
+    P.runT += dt * (8 + speed / 40);
+    if (Math.floor(P.runT) !== before && Math.floor(P.runT) % 2 === 0 && state === "play") sfx.step(Math.floor(P.runT / 2) % 2);
+  }
 
-  // scia di fuoco e stelline dalla saggina
+  // scintille dal jetpack
   const wx = P.x + camX;
-  if (P.mount === "none") {
-    const bx = wx - 12;
-    const by = P.y + 4;
-    const k = thrusting ? 3 : P.ground ? 1 : 0;
-    for (let i = 0; i < k; i++)
-      parts.push({ x: bx, y: by + rand(-2, 2), vx: rand(-90, -30), vy: thrusting ? rand(40, 110) : rand(-20, 10), life: rand(0.2, 0.45), max: 0.45, color: pick(FIRE), size: rnd() < 0.4 ? 2 : 1, grav: 60, kind: "sq" });
-    if (thrusting && rnd() < 0.25) parts.push({ x: bx, y: by, vx: rand(-60, -20), vy: rand(20, 80), life: 0.6, max: 0.6, color: pick(CANDY), size: 3, grav: 30, kind: "star" });
-    if (P.ground && rnd() < 0.4) parts.push({ x: bx + 4, y: ROOF - 1, vx: rand(-120, -40), vy: rand(-60, -20), life: 0.3, max: 0.3, color: "#fff6c2", size: 1, grav: 300, kind: "sq" });
-  } else if (P.mount === "moka") {
-    for (let i = 0; i < (thrusting ? 3 : 1); i++)
-      parts.push({ x: wx + rand(-3, 3), y: P.y + 18, vx: rand(-80, -30), vy: rand(60, 140), life: 0.35, max: 0.35, color: pick(["#7ab8ff", "#3a6aff", "#ffffff"]), size: 2, grav: 0, kind: "sq" });
-    if (rnd() < 0.5) parts.push({ x: wx + 8, y: P.y - 2, vx: rand(-60, -20), vy: rand(-40, -10), life: 0.8, max: 0.8, color: "#ffffff", size: 3, grav: -30, kind: "smoke" });
+  if (P.mount === "none" && thrusting) {
+    for (let i = 0; i < 2; i++) parts.push({ x: wx - 9 + rand(-1, 1), y: P.y + 22, vx: rand(-70, -20), vy: rand(80, 180), life: rand(0.15, 0.35), max: 0.35, color: pick(SPARK), size: 1, grav: 100, kind: "sq" });
+    if (rnd() < 0.2) parts.push({ x: wx - 9, y: P.y + 24, vx: rand(-80, -40), vy: rand(20, 60), life: 0.7, max: 0.7, color: pick([C.G3, C.G4]), size: rint(2, 3), grav: -30, kind: "smoke" });
+  } else if (P.mount === "warp") {
+    for (let i = 0; i < 3; i++) parts.push({ x: wx - 22, y: P.y + 6 + rand(-3, 3), vx: rand(-200, -80), vy: rand(-20, 20), life: 0.3, max: 0.3, color: pick(SPARK), size: rint(1, 2), grav: 0, kind: "sq" });
   }
+  if (P.ground && P.mount === "none" && rnd() < 0.3) parts.push({ x: wx - 4, y: FLOOR - 1, vx: rand(-120, -40), vy: rand(-50, -10), life: 0.25, max: 0.25, color: C.G5, size: 1, grav: 300, kind: "sq" });
 }
 
 function updateDying(dt: number) {
   P.dyingT += dt;
-  P.vy += 700 * dt;
+  P.vy += 900 * dt;
   P.y += P.vy * dt;
   P.rot += P.spin * dt;
-  if (P.y > ROOF - 7) {
-    P.y = ROOF - 7;
-    if (Math.abs(P.vy) > 80) {
+  if (P.y > FLOOR - 12) {
+    P.y = FLOOR - 12;
+    if (Math.abs(P.vy) > 100) {
       P.vy = -P.vy * 0.45;
       P.spin *= 0.6;
       sfx.thud();
       shake = Math.max(shake, 0.15);
-      burst(P.x + camX, ROOF - 2, ["#e9eef8", "#c9a27a"], 10, 80, 300, 1);
+      burst(P.x + camX, FLOOR - 2, [C.G5, C.G4], 10, 90, 300, 1);
     } else {
       P.vy = 0;
       P.spin = 0;
-      P.rot = lerp(P.rot, Math.PI * 0.5 * Math.sign(Math.sin(P.rot) || 1), 0.2);
+      P.rot = Math.round(P.rot / (Math.PI / 2)) * (Math.PI / 2);
     }
     P.ground = true;
-    if (rnd() < 0.5 && P.dvx > 20) parts.push({ x: P.x + camX, y: ROOF - 1, vx: rand(-60, 0), vy: rand(-60, -20), life: 0.3, max: 0.3, color: "#fff6c2", size: 1, grav: 300, kind: "sq" });
+    if (rnd() < 0.5 && P.dvx > 20) parts.push({ x: P.x + camX, y: FLOOR - 1, vx: rand(-60, 0), vy: rand(-60, -20), life: 0.3, max: 0.3, color: C.F6, size: 1, grav: 300, kind: "sq" });
   } else P.ground = false;
   if (P.dvx <= 0 && P.ground && P.dyingT > 1) {
     P.dyingT = -99;
@@ -1237,17 +1094,10 @@ function updateFx(dt: number) {
   }
   parts = parts.filter((p) => p.life > 0);
   if (parts.length > 900) parts.splice(0, parts.length - 900);
+  for (const b of booms) b.t += dt;
+  booms = booms.filter((b) => b.t < 0.5);
   for (const p of popups) p.t += dt;
-  popups = popups.filter((p) => p.t < 1.3);
-  for (const f of flakes) {
-    f.y += (14 + f.s * 26) * dt;
-    f.x -= (speed * speedMul * 0.12 * f.s + Math.sin(clock + f.d) * 6) * dt;
-    if (f.y > VH) {
-      f.y = -2;
-      f.x = rand(0, VW + 40);
-    }
-    if (f.x < -2) f.x += VW + 4;
-  }
+  popups = popups.filter((p) => p.t < 1.4);
 }
 
 function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
@@ -1258,513 +1108,261 @@ function segDist(px: number, py: number, ax: number, ay: number, bx: number, by:
 }
 
 // ---------- disegno: testo ----------
-function text(str: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = "left", outline = INK) {
-  g.font = `${size}px ${FONT}`;
-  g.textAlign = align;
-  g.textBaseline = "top";
-  g.fillStyle = outline;
-  const o = size >= 16 ? 2 : 1;
-  for (const [dx, dy] of [[-o, 0], [o, 0], [0, -o], [0, o], [o, o], [-o, o], [o, -o], [-o, -o], [0, o + 1], [o, o + 1]])
-    g.fillText(str, Math.round(x) + dx, Math.round(y) + dy);
-  g.fillStyle = color;
-  g.fillText(str, Math.round(x), Math.round(y));
+type TOpts = { scale?: number; align?: "left" | "center" | "right"; outline?: Col | null; shadow?: Col | null; rows?: Col[] };
+function txt(s: string, x: number, y: number, color: Col, o: TOpts = {}) {
+  const cv = textCanvas(s, color, { scale: o.scale, outline: o.outline, shadow: o.shadow, rows: o.rows });
+  const pad = o.outline === null ? 0 : (o.scale ?? 1);
+  let dx = Math.round(x) - pad;
+  if (o.align === "center") dx = Math.round(x - cv.width / 2);
+  else if (o.align === "right") dx = Math.round(x - cv.width + pad);
+  g.drawImage(cv, dx, Math.round(y) - pad);
+  return cv.width;
 }
-function waveText(str: string, cx: number, y: number, size: number, colors: string[], wave = 2) {
-  g.font = `${size}px ${FONT}`;
-  const w = g.measureText(str).width;
+function waveTxt(s: string, cx: number, y: number, colors: Col[], scale = 2, wave = 2) {
+  const w = textWidth(s, scale);
   let x = cx - w / 2;
-  for (let i = 0; i < str.length; i++) {
-    const cw = g.measureText(str[i]).width;
-    text(str[i], x, y + Math.sin(clock * 6 + i * 0.7) * wave, size, colors[i % colors.length]);
+  let i = 0;
+  for (const ch of s) {
+    const cw = textWidth(ch, scale) + scale;
+    txt(ch, x, y + Math.round(Math.sin(clock * 6 + i * 0.7) * wave), colors[i % colors.length], { scale });
     x += cw;
+    i++;
   }
 }
-
-// ---------- disegno: sfondo ----------
-function zoneBlend() {
-  // dissolvenza tra città negli ultimi 40 metri
-  const zi = zoneIdx(dist);
-  const into = dist - zi * ZONE_M;
-  const z = ZONES[zi % ZONES.length];
-  const prev = ZONES[(zi + ZONES.length - 1) % ZONES.length];
-  const t = zi === 0 ? 1 : clamp(into / 40, 0, 1);
-  return { z, prev, t };
+// velo retinato al posto della trasparenza
+function veil(density: 1 | 2 | 3, x = 0, y = 0, w = VW, h = VH) {
+  g.fillStyle = checker(g, C.VOID, density);
+  g.fillRect(x, y, w, h);
 }
 
-function drawSky() {
-  const { z, prev, t } = zoneBlend();
-  const grad = g.createLinearGradient(0, 0, 0, ROOF);
-  grad.addColorStop(0, mixHex(prev.sky[0], z.sky[0], t));
-  grad.addColorStop(0.55, mixHex(prev.sky[1], z.sky[1], t));
-  grad.addColorStop(1, mixHex(prev.sky[2], z.sky[2], t));
-  g.fillStyle = grad;
-  g.fillRect(0, 0, VW, VH);
-  // stelle
-  for (let i = 0; i < 60; i++) {
-    const sx = ((hash(i) * (VW + 40) - camX * 0.02) % (VW + 40) + VW + 40) % (VW + 40);
-    const sy = hash(i + 50) * (ROOF - 80);
-    const tw = Math.sin(clock * (1.5 + hash(i + 7) * 3) + i) > 0.5;
-    g.fillStyle = tw ? "#ffffff" : "rgba(255,255,255,0.4)";
-    g.fillRect(Math.round(sx), Math.round(sy), 1, 1);
-    if (tw && hash(i + 3) > 0.85) {
-      g.fillStyle = "rgba(255,255,255,0.5)";
-      g.fillRect(Math.round(sx) - 1, Math.round(sy), 3, 1);
-      g.fillRect(Math.round(sx), Math.round(sy) - 1, 1, 3);
-    }
+// ---------- disegno: mondo ----------
+function drawBackdrop() {
+  const zi = zoneIdx((camX + VW) / 10);
+  const cur = biomeOf(zi);
+  const prev = biomeOf(zi - 1);
+  const start = zi * ZONE_PX;
+  const bx = start - camX; // confine sul suolo, in pixel dello schermo
+  const sx = Math.round(VW + (bx - VW) * 0.75); // lo spazio lontano cambia più piano
+  if (zi > 0 && sx > 0) {
+    drawSpace(g, prev, camX, camX - (zi - 1) * ZONE_PX, clock, 0, sx);
+    drawSpace(g, cur, camX, camX - start, clock, sx, VW);
+    g.fillStyle = checker(g, BIOMES[cur].line, 1);
+    g.fillRect(sx - 2, 0, 4, FLOOR);
+  } else drawSpace(g, cur, camX, camX - start, clock, 0, VW);
+  const gx = Math.round(bx);
+  if (zi > 0 && gx > 0) {
+    drawGround(g, prev, camX, 0, gx);
+    drawGround(g, cur, camX, gx, VW);
+    drawCeiling(g, prev, camX, clock, 0, gx);
+    drawCeiling(g, cur, camX, clock, gx, VW);
+  } else {
+    drawGround(g, cur, camX, 0, VW);
+    drawCeiling(g, cur, camX, clock, 0, VW);
   }
-  // luna con alone
-  const mx = VW - 56;
-  const my = 50;
-  const halo = g.createRadialGradient(mx, my, 10, mx, my, 50);
-  halo.addColorStop(0, "rgba(255,240,200,0.25)");
-  halo.addColorStop(1, "rgba(255,240,200,0)");
-  g.fillStyle = halo;
-  g.fillRect(mx - 50, my - 50, 100, 100);
-  g.fillStyle = "#fff1c8";
-  domeRows(g, mx, my, 14, 1);
-  g.save();
-  g.translate(0, 2 * my);
-  g.scale(1, -1);
-  domeRows(g, mx, my, 14, 1);
-  g.restore();
-  g.fillStyle = "#e8d6a6";
-  g.fillRect(mx - 6, my - 6, 4, 3);
-  g.fillRect(mx + 3, my + 2, 5, 4);
-  g.fillRect(mx - 3, my + 6, 3, 2);
-  // sagoma che attraversa la luna ogni tanto: un'altra befana?
-  const ct = (clock * 0.07) % 1;
-  if (ct < 0.12) {
-    const bx = mx + 40 - ct * 700;
-    g.fillStyle = INK;
-    g.fillRect(Math.round(bx), my + 3, 10, 1);
-    g.fillRect(Math.round(bx) + 4, my, 3, 3);
-    g.fillRect(Math.round(bx) + 5, my - 2, 2, 2);
-  }
-}
-
-function drawLayer(kind: "far" | "mid", factor: number, w: number, yOff: number) {
-  const { z, prev, t } = zoneBlend();
-  const zi = zoneIdx(dist);
-  // il monumento (x=330 nello strato lontano) entra da destra poco dopo l'arrivo in città
-  const scroll = (start: number) => (kind === "far" ? (camX - start) * factor + 330 - VW * 1.05 : camX * factor);
-  const draw = (zz: Zone, a: number, start: number) => {
-    if (a <= 0) return;
-    g.globalAlpha = a;
-    const c = layer(kind, zz);
-    const off = Math.round(-(((scroll(start) % w) + w) % w));
-    for (let x = off; x < VW; x += w) g.drawImage(c, x, yOff);
-  };
-  if (t < 1) draw(prev, 1, (zi - 1) * ZONE_M * 10);
-  draw(z, t, zi * ZONE_M * 10);
-  g.globalAlpha = 1;
-}
-
-function drawFog() {
-  const f = g.createLinearGradient(0, ROOF - 60, 0, ROOF + 4);
-  f.addColorStop(0, "rgba(160,150,220,0)");
-  f.addColorStop(1, "rgba(160,150,220,0.18)");
-  g.fillStyle = f;
-  g.fillRect(0, ROOF - 60, VW, 64);
-}
-
-// fumo del Vesuvio e dell'Etna, vivo
-function drawVolcanoSmoke() {
-  const { z, t } = zoneBlend();
-  if (z.land !== "napoli" && z.land !== "sicilia") return;
-  const sc = (camX - zoneIdx(dist) * ZONE_M * 10) * 0.12 + 330 - VW * 1.05;
-  const off = -(((sc % FAR_W) + FAR_W) % FAR_W);
-  const cx = off + 330;
-  const top = ROOF - 6 - (z.land === "napoli" ? 90 : 100);
-  g.globalAlpha = 0.35 * t;
-  for (let x = cx; x < VW + FAR_W; x += FAR_W) {
-    for (let i = 0; i < 6; i++) {
-      const k = (clock * 0.25 + i / 6) % 1;
-      g.fillStyle = z.land === "sicilia" ? "#5a3040" : "#4a4a70";
-      const r = 4 + k * 14;
-      g.fillRect(Math.round(x - r + k * 30), Math.round(top - k * 50), Math.round(r * 2), Math.round(r));
-    }
-  }
-  g.globalAlpha = 1;
-}
-
-function drawHouses() {
-  for (const h of houses) {
-    const x = Math.round(h.x - camX);
-    if (x > VW || x + h.w < 0) continue;
-    const z = zoneOf((h.x + h.w / 2) / 10);
-    // facciata
-    g.fillStyle = h.wall;
-    g.fillRect(x, ROOF + 6, h.w, VH - ROOF);
-    g.fillStyle = "rgba(0,0,0,0.18)";
-    g.fillRect(x + h.w - 3, ROOF + 6, 3, VH - ROOF);
-    g.fillRect(x, ROOF + 6, h.w, 2);
-    // finestre con persiane verdi e luce calda
-    for (let wy = ROOF + 12; wy < VH - 8; wy += 24)
-    for (let wx = x + 7; wx < x + h.w - 10; wx += 16) {
-      const lit = hash(h.seed + wx - x + wy * 0.37) > 0.35;
-      g.fillStyle = "#2f6a45";
-      g.fillRect(wx - 3, wy, 3, 10);
-      g.fillRect(wx + 6, wy, 3, 10);
-      g.fillStyle = lit ? "#ffd27a" : "#2a2440";
-      g.fillRect(wx, wy, 6, 10);
-      if (lit) {
-        g.fillStyle = "#ffeec0";
-        g.fillRect(wx + 1, wy + 1, 2, 3);
-        g.fillStyle = "#c98a46";
-        g.fillRect(wx, wy + 5, 6, 1);
-        g.fillRect(wx + 3, wy, 1, 10);
-      }
-      if (h.style === 1 && hash(h.seed + wx) > 0.5) {
-        // ghirlanda
-        g.fillStyle = "#2f8a45";
-        g.fillRect(wx + 1, wy - 4, 4, 3);
-        g.fillStyle = "#d8343f";
-        g.fillRect(wx + 2, wy - 3, 2, 1);
-      }
-      g.fillStyle = "rgba(0,0,0,0.15)";
-      g.fillRect(wx - 3, wy + 10, 12, 2);
-    }
-    // tetto di coppi
-    g.fillStyle = z.roof;
-    g.fillRect(x, ROOF, h.w, 7);
-    g.fillStyle = "rgba(0,0,0,0.25)";
-    for (let k = 0; k < h.w; k += 4) g.fillRect(x + k, ROOF + 2 + ((k / 4) % 2), 1, 5);
-    g.fillRect(x, ROOF + 6, h.w, 1);
-    // neve sul colmo
-    g.fillStyle = "#eef3ff";
-    g.fillRect(x, ROOF - 1, h.w, 2);
-    for (let k = 0; k < h.w; k += 5) if (hash(h.seed + k) > 0.5) g.fillRect(x + k, ROOF + 1, 2, 1 + Math.floor(hash(h.seed + k * 2) * 2));
-    g.fillStyle = INK;
-    g.fillRect(x, ROOF - 2, h.w, 1);
-    // antenna o comignolo piccolo
-    if (h.style === 2) {
-      const ax = x + Math.floor(h.w * 0.7);
-      g.fillStyle = "#3a3550";
-      g.fillRect(ax, ROOF - 16, 1, 15);
-      g.fillRect(ax - 5, ROOF - 14, 11, 1);
-      g.fillRect(ax - 3, ROOF - 10, 7, 1);
-    } else if (h.style === 3) {
-      const ax = x + Math.floor(h.w * 0.3);
-      g.fillStyle = "#6a4a4a";
-      g.fillRect(ax, ROOF - 7, 5, 6);
-      g.fillStyle = "#3a2830";
-      g.fillRect(ax - 1, ROOF - 8, 7, 2);
+  // portale del settore: due fari e una tenda di luce
+  if (zi > 0 && gx > -20 && gx < VW + 20) {
+    const col = BIOMES[cur].line;
+    g.fillStyle = checker(g, col, 1);
+    g.fillRect(gx - 3, CEIL, 7, FLOOR - CEIL);
+    g.fillStyle = col;
+    for (let y = CEIL + ((Math.floor(clock * 60) % 12) - 12); y < FLOOR; y += 12) if (y >= CEIL) g.fillRect(gx, y, 1, 6);
+    for (const y of [CEIL - 8, FLOOR - 8]) {
+      g.fillStyle = C.S1;
+      g.fillRect(gx - 5, y, 11, 16);
+      g.fillStyle = C.G3;
+      g.fillRect(gx - 4, y + 1, 9, 14);
+      g.fillStyle = Math.floor(clock * 4) % 2 ? col : C.W;
+      g.fillRect(gx - 2, y + 5, 5, 5);
     }
   }
 }
 
-function drawChimneys() {
-  for (const c of chimneys) {
-    const x = Math.round(c.x - camX);
-    if (x < -30 || x > VW + 30) continue;
-    const top = ROOF - 16;
-    // fascio di luce e freccia che invitano a scendere
-    if (c.state === "wait" && state !== "title") {
-      const a = 0.18 + Math.sin(clock * 6) * 0.06;
-      const beam = g.createLinearGradient(0, top - 70, 0, top);
-      beam.addColorStop(0, "rgba(255,220,120,0)");
-      beam.addColorStop(1, `rgba(255,220,120,${a})`);
-      g.fillStyle = beam;
-      g.fillRect(x - 9, top - 70, 18, 70);
-      const ay = top - 44 + Math.round(Math.abs(Math.sin(clock * 5)) * 6);
-      g.fillStyle = INK;
-      g.fillRect(x - 4, ay - 1, 9, 5);
-      g.fillRect(x - 2, ay + 4, 5, 3);
-      g.fillStyle = "#ffd34a";
-      g.fillRect(x - 3, ay, 7, 3);
-      g.fillRect(x - 1, ay + 3, 3, 2);
-      g.fillRect(x, ay + 5, 1, 1);
-    }
-    // camino di mattoni
-    g.fillStyle = INK;
-    g.fillRect(x - 7, top - 1, 14, 17);
-    g.fillStyle = "#a8483a";
-    g.fillRect(x - 6, top + 2, 12, 14);
-    g.fillStyle = "#7a2e2a";
-    for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) g.fillRect(x - 6 + k * 4 + (r % 2) * 2, top + 4 + r * 3, 1, 2);
-    g.fillRect(x - 6, top + 6, 12, 1);
-    g.fillRect(x - 6, top + 9, 12, 1);
-    g.fillRect(x - 6, top + 12, 12, 1);
-    g.fillStyle = "#cfc6d8";
-    g.fillRect(x - 8, top, 16, 3);
-    g.fillStyle = "#eef3ff";
-    g.fillRect(x - 8, top - 1, 16, 1);
-    // calza appesa
-    const sw = Math.round(Math.sin(clock * 3 + c.x) * 1);
-    g.fillStyle = INK;
-    g.fillRect(x + 6 + sw, top + 3, 6, 10);
-    g.fillRect(x + 2 + sw, top + 10, 8, 4);
-    g.fillStyle = c.state === "done" ? "#62e08a" : "#d8343f";
-    g.fillRect(x + 7 + sw, top + 6, 4, 6);
-    g.fillRect(x + 3 + sw, top + 11, 7, 2);
-    g.fillStyle = "#ffffff";
-    g.fillRect(x + 7 + sw, top + 4, 4, 2);
-    if (c.state === "done") {
-      // calza piena: spunta un bastoncino di zucchero
-      g.fillStyle = "#ffffff";
-      g.fillRect(x + 9 + sw, top, 1, 4);
-      g.fillStyle = "#ff4d5e";
-      g.fillRect(x + 9 + sw, top + 1, 1, 1);
-    }
-    if (c.puff > 0 && rnd() < 0.5) parts.push({ x: c.x, y: top - 2, vx: rand(-20, 10), vy: rand(-50, -30), life: 0.9, max: 0.9, color: "#d8d4e8", size: 4, grav: -10, kind: "smoke" });
-  }
-}
-
-// ---------- disegno: ostacoli e oggetti ----------
-function drawLights() {
-  for (const l of lights) {
-    if (l.dead > 0) continue;
-    const cx = l.x - camX;
-    if (cx < -80 || cx > VW + 80) continue;
+function drawGates() {
+  for (const l of gates) {
+    if (l.dead) continue;
+    const cx = Math.round(l.x - camX);
+    if (cx < -100 || cx > VW + 100) continue;
     const ca = Math.cos(l.ang);
     const sa = Math.sin(l.ang);
     const ax = cx - (ca * l.len) / 2;
     const ay = l.y - (sa * l.len) / 2;
     const bx = cx + (ca * l.len) / 2;
     const by = l.y + (sa * l.len) / 2;
-    // bagliore elettrico
-    g.save();
-    g.globalCompositeOperation = "lighter";
-    g.strokeStyle = "rgba(120,200,255,0.16)";
-    g.lineWidth = 9;
-    g.beginPath();
-    g.moveTo(ax, ay);
-    g.lineTo(bx, by);
-    g.stroke();
-    // archi elettrici
-    g.strokeStyle = Math.floor(clock * 30) % 2 ? "#e8f6ff" : "#7fd0ff";
-    g.lineWidth = 1;
-    for (let k = 0; k < 2; k++) {
-      g.beginPath();
-      g.moveTo(ax, ay);
-      const segs = Math.max(3, Math.floor(l.len / 7));
-      for (let i = 1; i < segs; i++) {
-        const t = i / segs;
-        const j = (hash(Math.floor(clock * 24) + i * 7 + k * 31 + l.x) - 0.5) * 6;
-        g.lineTo(ax + (bx - ax) * t - sa * j, ay + (by - ay) * t + ca * j);
-      }
-      g.lineTo(bx, by);
-      g.stroke();
+    const n = Math.max(2, Math.ceil(l.len));
+    if (!l.arc) {
+      // laser: alone retinato, bordo arancio, anima bianca che sfarfalla
+      g.fillStyle = checker(g, C.F3, 2);
+      for (let i = 0; i <= n; i += 2) g.fillRect(Math.round(lerp(ax, bx, i / n)) - 3, Math.round(lerp(ay, by, i / n)) - 3, 7, 7);
+      g.fillStyle = C.F4;
+      for (let i = 0; i <= n; i++) g.fillRect(Math.round(lerp(ax, bx, i / n)) - 1, Math.round(lerp(ay, by, i / n)) - 1, 3, 3);
+      g.fillStyle = Math.floor(clock * 30) % 2 ? C.W : C.F7;
+      for (let i = 0; i <= n; i++) g.fillRect(Math.round(lerp(ax, bx, i / n)), Math.round(lerp(ay, by, i / n)), 1, 1);
+      for (const [ex, ey] of [[ax, ay], [bx, by]]) g.drawImage(NODE.laser[1], Math.round(ex) - 6, Math.round(ey) - 6);
+      continue;
     }
-    g.restore();
-    // filo e lampadine colorate
-    g.strokeStyle = INK;
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(Math.round(ax), Math.round(ay));
-    g.lineTo(Math.round(bx), Math.round(by));
-    g.stroke();
-    const n = Math.max(2, Math.floor(l.len / 7));
-    for (let i = 1; i < n; i++) {
-      const t = i / n;
-      const lx = Math.round(ax + (bx - ax) * t);
-      const ly = Math.round(ay + (by - ay) * t);
-      const on = (Math.floor(clock * 8) + i) % 3 !== 0;
-      const col = CANDY[(i + Math.floor(l.x)) % 5];
-      g.fillStyle = INK;
-      g.fillRect(lx - 2, ly - 2, 4, 4);
-      g.fillStyle = on ? col : "#4a4060";
-      g.fillRect(lx - 1, ly - 1, 2, 2);
-      if (on) {
-        g.globalAlpha = 0.35;
-        g.fillRect(lx - 3, ly - 3, 6, 6);
-        g.globalAlpha = 1;
+    // arco elettrico a intermittenza
+    const st = arcOn(l);
+    if (st > 0) {
+      const segs = Math.max(3, Math.floor(l.len / 9));
+      for (let k = 0; k < 2; k++) {
+        let px = ax;
+        let py = ay;
+        for (let i = 1; i <= segs; i++) {
+          const t = i / segs;
+          const j = i === segs ? 0 : (hash(Math.floor(clock * 20) + i * 7 + k * 31 + l.x) - 0.5) * 10;
+          const nx = ax + (bx - ax) * t - sa * j;
+          const ny = ay + (by - ay) * t + ca * j;
+          const m = Math.ceil(Math.hypot(nx - px, ny - py));
+          for (let s = 0; s <= m; s++) {
+            const qx = Math.round(lerp(px, nx, s / m));
+            const qy = Math.round(lerp(py, ny, s / m));
+            if (k === 0) {
+              g.fillStyle = checker(g, C.T2, 2);
+              g.fillRect(qx - 3, qy - 3, 7, 7);
+              g.fillStyle = C.T4;
+              g.fillRect(qx - 1, qy, 3, 1);
+              g.fillRect(qx, qy - 1, 1, 3);
+            }
+            g.fillStyle = k === 0 ? C.W : C.T5;
+            g.fillRect(qx, qy, 1, 1);
+          }
+          px = nx;
+          py = ny;
+        }
       }
+    } else if (st < 0) {
+      // sta per accendersi: scintille e linea tratteggiata
+      g.fillStyle = Math.floor(clock * 16) % 2 ? C.T3 : C.T2;
+      for (let i = 0; i <= n; i += 4) g.fillRect(Math.round(lerp(ax, bx, i / n)), Math.round(lerp(ay, by, i / n)), 1, 2);
     }
-    // stelle di metallo agli estremi
-    for (const [ex, ey] of [[ax, ay], [bx, by]]) drawStar(Math.round(ex), Math.round(ey), "#ffd34a");
+    const on = st !== 0 && (st > 0 || Math.floor(clock * 16) % 2 === 0) ? 1 : 0;
+    for (const [ex, ey, end] of [[ax, ay, -1], [bx, by, 1]] as const) {
+      if (l.anchor && end === l.anchor) {
+        // l'estremo attaccato al suolo o al soffitto è una bobina
+        const img = l.anchor === 1 ? COIL.up : COIL.dn;
+        g.drawImage(img, Math.round(ex) - 6, l.anchor === 1 ? Math.round(ey) - 4 : Math.round(ey) - 12);
+      } else g.drawImage(NODE.arc[on], Math.round(ex) - 6, Math.round(ey) - 6);
+    }
   }
 }
-function drawStar(x: number, y: number, col: string) {
-  g.fillStyle = INK;
-  g.fillRect(x - 4, y - 1, 9, 3);
-  g.fillRect(x - 1, y - 4, 3, 9);
-  g.fillRect(x - 2, y - 2, 5, 5);
-  g.fillStyle = col;
-  g.fillRect(x - 3, y, 7, 1);
-  g.fillRect(x, y - 3, 1, 7);
-  g.fillRect(x - 1, y - 1, 3, 3);
-  g.fillStyle = "#fff6c2";
-  g.fillRect(x, y - 1, 1, 1);
+
+function drawRocks() {
+  for (const r of rocks) {
+    const x = Math.round(r.x - camX);
+    if (x < -40 || x > VW + 40) continue;
+    const fr = ROCKS[r.size][((Math.floor((r.rot / (Math.PI * 2)) * 16) % 16) + 16) % 16];
+    g.drawImage(fr, x - (fr.width >> 1), Math.round(r.y) - (fr.height >> 1));
+  }
 }
 
-function drawRockets() {
-  for (const r of rockets) {
+function drawProbes() {
+  for (const r of probes) {
     if (r.phase === "warn" || r.phase === "lock") {
       if (r.t < 0) continue;
+      // segnale sul bordo destro: triangolo con il punto esclamativo
       const blink = r.phase === "lock" ? Math.floor(clock * 16) % 2 : Math.floor(clock * 6) % 2;
-      const x = VW - 14;
+      const x = VW - 16;
       const y = Math.round(r.y);
-      g.fillStyle = INK;
-      g.fillRect(x - 7, y - 7, 14, 14);
-      g.fillStyle = r.phase === "lock" ? (blink ? "#ff4d5e" : "#ffd34a") : blink ? "#ffd34a" : "#c98a2a";
-      g.fillRect(x - 6, y - 6, 12, 12);
-      g.fillStyle = INK;
-      g.fillRect(x - 1, y - 4, 2, 5);
-      g.fillRect(x - 1, y + 2, 2, 2);
-      // razzo che spunta dal bordo
+      const col = r.phase === "lock" ? (blink ? C.F3 : C.F6) : blink ? C.F6 : C.F4;
+      g.fillStyle = C.S1;
+      for (let k = 0; k < 7; k++) g.fillRect(x - k - 1, y - 6 + k * 2, 2 * k + 3, 2);
+      g.fillRect(x - 8, y + 8, 17, 1);
+      g.fillStyle = col;
+      for (let k = 0; k < 7; k++) g.fillRect(x - k, y - 5 + k * 2, 2 * k + 1, 2);
+      g.fillStyle = C.S1;
+      g.fillRect(x, y - 2, 1, 4);
+      g.fillRect(x, y + 3, 1, 1);
       if (r.phase === "lock") {
-        g.fillStyle = "#ff4d5e";
-        g.fillRect(VW - 4, y - 2, 4, 4);
+        g.fillStyle = checker(g, C.F3, 1);
+        g.fillRect(0, y, VW - 28, 1);
       }
       continue;
     }
     if (r.dead && r.x > P.x) continue;
-    const x = Math.round(r.x);
-    const y = Math.round(r.y);
-    // razzo di capodanno: cono, corpo a strisce, bastoncino
-    g.fillStyle = INK;
-    g.fillRect(x - 4, y - 3, 14, 7);
-    g.fillRect(x - 7, y - 1, 3, 3);
-    g.fillStyle = "#d8343f";
-    g.fillRect(x - 1, y - 2, 10, 5);
-    g.fillStyle = "#ffffff";
-    g.fillRect(x + 2, y - 2, 2, 5);
-    g.fillRect(x + 6, y - 2, 1, 5);
-    g.fillStyle = "#ffd34a";
-    g.fillRect(x - 4, y - 1, 3, 3);
-    g.fillRect(x - 6, y, 2, 1);
-    g.fillStyle = "#b07a3a";
-    g.fillRect(x + 10, y + 1, 14, 1);
-    // fiammata
-    g.fillStyle = pick(FIRE);
-    g.fillRect(x + 9, y - 1 + rint(0, 1), rint(3, 6), 2);
+    const sp = PROBE[Math.floor(clock * 10) % 2];
+    g.drawImage(sp.img, Math.round(r.x) - 10, Math.round(r.y) - 9);
   }
 }
 
-function drawDrones() {
-  for (const d of drones) {
-    if (d.dead) continue;
-    const x = Math.round(d.x - camX);
-    const y = Math.round(d.y);
-    if (x < -30 || x > VW + 30) continue;
-    const blade = Math.floor(clock * 30) % 2;
-    g.fillStyle = INK;
-    g.fillRect(x - 10, y - 4, 20, 6);
-    g.fillRect(x - 12, y - 7, 6, 1);
-    g.fillRect(x + 6, y - 7, 6, 1);
-    g.fillStyle = "#c0c4d0";
-    g.fillRect(x - 9, y - 3, 18, 4);
-    g.fillStyle = "#8a8ea0";
-    g.fillRect(x - 9, y, 18, 1);
-    g.fillStyle = "#e9eef8";
-    g.fillRect(x - 13 + blade * 2, y - 8, 6 - blade * 2, 1);
-    g.fillRect(x + 7, y - 8, 6 - blade * 2, 1);
-    g.fillStyle = "#3a3550";
-    g.fillRect(x - 10, y - 7, 1, 3);
-    g.fillRect(x + 9, y - 7, 1, 3);
-    g.fillStyle = Math.floor(clock * 4) % 2 ? "#ff4d5e" : "#5a2030";
-    g.fillRect(x + 6, y - 2, 2, 2);
-    // pacco appeso
-    g.fillStyle = INK;
-    g.fillRect(x - 5, y + 2, 1, 4);
-    g.fillRect(x + 4, y + 2, 1, 4);
-    g.fillRect(x - 6, y + 5, 12, 8);
-    g.fillStyle = "#c99a5a";
-    g.fillRect(x - 5, y + 6, 10, 6);
-    g.fillStyle = "#8a6a3a";
-    g.fillRect(x - 5, y + 8, 10, 1);
+function drawBeams() {
+  for (const b of beams) {
+    const slide = b.phase === "warn" ? clamp(b.t / 0.25, 0, 1) : b.phase === "off" ? 1 - clamp(b.t / 0.3, 0, 1) : 1;
+    const ex = Math.round(lerp(-18, 0, slide));
+    const y = b.y;
+    if (b.phase === "warn") {
+      if (Math.floor(clock * 8) % 2) {
+        g.fillStyle = C.F3;
+        for (let x = 16; x < VW - 16; x += 6) g.fillRect(x, y, 3, 1);
+      }
+    } else if (b.phase === "charge") {
+      const k = b.t / 0.4;
+      g.fillStyle = checker(g, C.F3, 2);
+      g.fillRect(14, y - Math.round(k * 4), VW - 28, Math.round(k * 8) + 1);
+      g.fillStyle = C.F5;
+      g.fillRect(14, y, VW - 28, 1);
+    } else if (b.phase === "fire") {
+      const w = b.t < 0.05 ? 8 : 5 + (Math.floor(clock * 30) % 2);
+      g.fillStyle = checker(g, C.F3, 2);
+      g.fillRect(0, y - w - 3, VW, w * 2 + 7);
+      g.fillStyle = C.F4;
+      g.fillRect(0, y - w, VW, w * 2 + 1);
+      g.fillStyle = C.F6;
+      g.fillRect(0, y - w + 2, VW, w * 2 - 3);
+      g.fillStyle = C.W;
+      g.fillRect(0, y - 1, VW, 3);
+    }
+    const on = b.phase === "fire" || (b.phase === "charge" && Math.floor(clock * 20) % 2) ? 1 : 0;
+    g.drawImage(EMITTER[on].r, ex, y - 6);
+    g.drawImage(EMITTER[on].l, VW - 16 - ex, y - 6);
   }
 }
 
-function drawCandy(x: number, y: number, c: number) {
-  const col = CANDY[c % CANDY.length];
-  g.fillStyle = INK;
-  g.fillRect(x - 3, y - 3, 6, 6);
-  g.fillRect(x - 6, y - 2, 3, 4);
-  g.fillRect(x + 3, y - 2, 3, 4);
-  g.fillStyle = col;
-  g.fillRect(x - 2, y - 2, 4, 4);
-  g.fillRect(x - 5, y - 1, 2, 2);
-  g.fillRect(x + 3, y - 1, 2, 2);
-  g.fillStyle = "rgba(255,255,255,0.8)";
-  g.fillRect(x - 1, y - 2, 1, 1);
-  g.fillStyle = "rgba(0,0,0,0.25)";
-  g.fillRect(x, y + 1, 2, 1);
-}
-function drawCandies() {
-  for (const c of candies) {
+function drawGems() {
+  for (const c of gems) {
     const x = Math.round(c.x - camX);
     if (x < -10 || x > VW + 10) continue;
-    drawCandy(x, Math.round(c.y + Math.sin(clock * 4 + c.x * 0.05) * 1.5), c.c);
+    const fr = Math.floor(clock * 9 + c.x * 0.03) % 4;
+    const y = Math.round(c.y + Math.sin(clock * 4 + c.x * 0.05) * 1.5);
+    g.drawImage((c.big ? CRYSTAL_BIG : CRYSTAL)[fr], x - 5, y - 6);
+    if (fr === 0 && Math.floor(clock * 3 + c.x) % 5 === 0) {
+      g.fillStyle = C.W;
+      g.fillRect(x + 2, y - 4, 1, 1);
+    }
   }
 }
-function drawBoxes() {
-  for (const b of boxes) {
+function drawRings(front: boolean) {
+  for (const r of rings) {
+    const x = Math.round(r.x - camX);
+    if (x < -20 || x > VW + 20) continue;
+    const done = r.state === "done";
+    const img = front ? (done ? RING.frontDone : RING.front) : done ? RING.backDone : RING.back;
+    g.drawImage(img, x - 9, Math.round(r.y) - 25);
+    if (!front && r.state === "wait" && state === "play") {
+      // freccette che invitano a entrare
+      const ax = x - 22 - (Math.floor(clock * 8) % 4);
+      g.fillStyle = C.F6;
+      for (let k = 0; k < 3; k++) g.fillRect(ax + k, r.y - 2 + k, 1, 5 - 2 * k);
+    }
+  }
+}
+function drawPods() {
+  for (const b of pods) {
     const x = Math.round(b.x - camX);
     const y = Math.round(b.y + Math.sin(clock * 3) * 3);
     if (x < -20 || x > VW + 20) continue;
-    g.save();
-    g.globalCompositeOperation = "lighter";
-    g.translate(x, y);
-    g.rotate(clock * 1.5);
-    g.fillStyle = "rgba(255,211,74,0.22)";
-    for (let i = 0; i < 8; i++) {
-      g.rotate(Math.PI / 4);
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.lineTo(18 + Math.sin(clock * 6 + i) * 3, -3);
-      g.lineTo(18 + Math.sin(clock * 6 + i) * 3, 3);
-      g.fill();
-    }
-    g.restore();
-    g.fillStyle = INK;
-    g.fillRect(x - 8, y - 6, 16, 14);
-    g.fillRect(x - 9, y - 9, 18, 5);
-    g.fillStyle = "#5ec8ff";
-    g.fillRect(x - 7, y - 5, 14, 12);
-    g.fillStyle = "#3a8ad0";
-    g.fillRect(x + 3, y - 5, 4, 12);
-    g.fillStyle = "#5ec8ff";
-    g.fillRect(x - 8, y - 8, 16, 3);
-    g.fillStyle = "#ff4d5e";
-    g.fillRect(x - 1, y - 8, 3, 15);
-    g.fillRect(x - 5, y - 12, 4, 3);
-    g.fillRect(x + 2, y - 12, 4, 3);
-    g.fillStyle = "#ffffff";
-    if (Math.floor(clock * 3) % 2) g.fillRect(x - 6, y - 4, 2, 2);
+    // alone a raggi retinato
+    g.fillStyle = checker(g, C.M3, 1);
+    const r = 14 + (Math.floor(clock * 6) % 2);
+    g.fillRect(x - r, y - 2, r * 2, 4);
+    g.fillRect(x - 2, y - r, 4, r * 2);
+    g.fillStyle = checker(g, C.M4, 1);
+    g.fillRect(x - 11, y - 11, 22, 22);
+    g.drawImage(POD[Math.floor(clock * 4) % 2], x - 9, y - 9);
   }
 }
 
-// ---------- disegno: la Befana ----------
-function drawSack(x: number, y: number) {
-  if (sack <= 0) return;
-  const r = Math.min(9, 2 + Math.sqrt(sack) * 0.95);
-  const cx = x - 8;
-  const cy = y + 4 - r * 1.7; // poggia sul manico, dietro la schiena
-  g.fillStyle = INK;
-  domeRows(g, Math.round(cx), Math.round(cy + r + 1), Math.round(r + 1), 1);
-  g.save();
-  g.translate(0, 2 * Math.round(cy + r + 1));
-  g.scale(1, -1);
-  domeRows(g, Math.round(cx), Math.round(cy + r + 1), Math.round(r + 1), 0.7);
-  g.restore();
-  g.fillStyle = "#9a7448";
-  domeRows(g, Math.round(cx), Math.round(cy + r), Math.round(r), 1);
-  g.save();
-  g.translate(0, 2 * Math.round(cy + r));
-  g.scale(1, -1);
-  domeRows(g, Math.round(cx), Math.round(cy + r), Math.round(r), 0.7);
-  g.restore();
-  g.fillStyle = "#c69a62";
-  g.fillRect(Math.round(cx - r * 0.5), Math.round(cy + r * 0.3), 2, Math.max(1, Math.round(r * 0.6)));
-  g.fillStyle = "#e0c08a";
-  g.fillRect(Math.round(cx) + 1, Math.round(cy + r * 0.8), 3, 3);
-  // caramelle che spuntano
-  g.fillStyle = CANDY[Math.floor(clock * 2) % 5];
-  g.fillRect(Math.round(cx) - 1, Math.round(cy - 1), 2, 2);
-  g.fillStyle = CANDY[(Math.floor(clock * 2) + 2) % 5];
-  g.fillRect(Math.round(cx) + 1, Math.round(cy), 2, 2);
-}
-
-function drawBefana(x: number, y: number, frame: FrameName, white = false) {
-  const spr = white ? SPR.white[frame] : SPR.normal[frame];
-  g.save();
-  g.translate(Math.round(x), Math.round(y));
-  g.rotate(P.rot);
-  g.scale(P.sx, P.sy);
-  g.drawImage(spr, -12, -SPRITE_H / 2);
-  g.restore();
+function drawCat(spr: Sprite, x: number, y: number, white = false) {
+  g.drawImage(white ? spr.white : spr.img, Math.round(x) - 15, Math.round(y) - 17);
 }
 
 function drawPlayer() {
@@ -1772,38 +1370,59 @@ function drawPlayer() {
   const blink = P.inv > 0 && Math.floor(clock * 14) % 2 === 0;
   const x = P.x;
   const y = P.y;
-  const frame: FrameName = state === "dying" ? "fall" : P.vy > 60 ? "fall" : Math.floor(clock * 8) % 2 ? "fly1" : "fly2";
-  if (P.mount === "moka" && state !== "dying") {
-    // moka sotto, fiamma blu del fornello che spinge
+  if (state === "dying") {
+    // capriole a scatti di 90 gradi
+    const q = ((Math.round(P.rot / (Math.PI / 2)) % 4) + 4) % 4;
     g.save();
-    g.translate(Math.round(x), Math.round(y + 8));
-    g.rotate(P.rot * 0.5 + 0.15);
-    g.drawImage(MOKA, -10, -6);
-    g.restore();
-    drawBefana(x, y - 8, frame);
-    g.save();
-    g.globalCompositeOperation = "lighter";
-    g.globalAlpha = 0.25;
-    g.fillStyle = "#ffffff";
-    g.fillRect(x - 18 - rint(0, 10), y - 4, 10, 1);
-    g.fillRect(x - 26 - rint(0, 10), y + 6, 14, 1);
+    g.translate(Math.round(x), Math.round(y));
+    g.rotate((q * Math.PI) / 2);
+    g.drawImage(CAT.dead.img, -15, -17);
     g.restore();
     return;
   }
-  if (P.mount === "panettone" && state !== "dying") {
-    const bob = Math.round(Math.sin(clock * 3) * 1);
-    g.drawImage(PANETTONE, 0, 0, 30, 28, Math.round(x - 15), Math.round(y - 38 + bob), 30, 28);
-    drawBefana(x, y - 4 + bob, "fly1");
-    g.drawImage(PANETTONE, 0, 28, 30, 6, Math.round(x - 15), Math.round(y - 10 + bob + 8), 30, 6);
+  if (P.mount === "ufo") {
+    const bob = Math.round(Math.sin(clock * 3));
+    const sp = UFO[Math.floor(clock * 8) % 3];
+    if (!blink) g.drawImage(sp.img, Math.round(x) - 22, Math.round(y) - 20 + bob);
+    // raggio traente sotto
+    g.fillStyle = checker(g, C.T3, 1);
+    g.fillRect(Math.round(x) - 5, Math.round(y) + 14 + bob, 11, 6);
+    return;
+  }
+  if (P.mount === "warp") {
+    const fl = FLAME.big[Math.floor(clock * 30) % 3];
+    g.save();
+    g.translate(Math.round(x) - 20, Math.round(y) + 6);
+    g.rotate(Math.PI / 2);
+    g.drawImage(fl, -4, 0);
+    g.restore();
+    g.drawImage(ROCKET.img, Math.round(x) - 21, Math.round(y) - 1);
+    drawCat(CAT.fly[0], x, y - 9);
+    // linee di velocità
+    g.fillStyle = C.W;
+    for (let i = 0; i < 12; i++) {
+      const ly = CEIL + Math.floor(hash(i + Math.floor(clock * 24) * 13) * (FLOOR - CEIL));
+      const lx = Math.floor(hash(i * 3 + Math.floor(clock * 24)) * VW);
+      g.fillRect(lx, ly, 16 + Math.floor(hash(i) * 30), 1);
+    }
     return;
   }
   if (blink) return;
-  drawBefana(x, y, frame);
-  g.save();
-  g.translate(Math.round(x), Math.round(y));
-  g.rotate(P.rot);
-  drawSack(0, 0);
-  g.restore();
+  // fiamma del jetpack
+  if (P.thrusting) g.drawImage(FLAME.big[Math.floor(clock * 24) % 3], Math.round(x) - 13, Math.round(y) + 9);
+  else if (!P.ground) g.drawImage(FLAME.small[Math.floor(clock * 24) % 3], Math.round(x) - 13, Math.round(y) + 9);
+  let spr: Sprite;
+  if (P.ground) spr = CAT.run[Math.floor(P.runT) % 4];
+  else if (P.vy > 140) spr = CAT.fall;
+  else spr = Math.floor(clock * 37) % 97 === 0 ? CAT.blink : CAT.fly[Math.floor(clock * 8) % 4];
+  drawCat(spr, x, y);
+  if (P.shield) g.drawImage(BUBBLE[Math.floor(clock * 4) % 2], Math.round(x) - 18, Math.round(y) - 19);
+  if (P.magnet > 0 && Math.floor(clock * 5) % 2) {
+    g.fillStyle = checker(g, C.M4, 1);
+    const r = 20 + (Math.floor(clock * 10) % 6);
+    g.fillRect(Math.round(x) - r, Math.round(y), r * 2, 1);
+    g.fillRect(Math.round(x), Math.round(y) - r, 1, r * 2);
+  }
 }
 
 function drawFx() {
@@ -1812,55 +1431,47 @@ function drawFx() {
     const y = Math.round(p.y);
     if (x < -10 || x > VW + 10) continue;
     const a = clamp(p.life / p.max, 0, 1);
-    g.globalAlpha = p.kind === "smoke" ? a * 0.5 : Math.min(1, a * 1.5);
-    g.fillStyle = p.color;
-    if (p.kind === "star") {
+    if (p.kind === "smoke") {
+      const s = Math.max(1, Math.round(p.size * (1.6 - a)));
+      g.fillStyle = checker(g, p.color, a > 0.5 ? 2 : 1);
+      g.fillRect(x - s, y - s, s * 2, s * 2);
+      continue;
+    }
+    g.fillStyle = a < 0.3 && p.kind === "spark" ? C.F4 : p.color;
+    if (p.kind === "plus") {
       const s = Math.max(1, Math.round(p.size * a));
       g.fillRect(x - s, y, s * 2 + 1, 1);
       g.fillRect(x, y - s, 1, s * 2 + 1);
-    } else if (p.kind === "note") {
-      g.fillRect(x, y, 1, 4);
-      g.fillRect(x - 2, y + 3, 2, 2);
-      g.fillRect(x + 1, y, 2, 1);
-    } else if (p.kind === "candy") {
-      g.fillRect(x - 1, y - 1, 3, 3);
-      g.fillRect(x - 3, y, 2, 1);
-      g.fillRect(x + 2, y, 2, 1);
-    } else if (p.kind === "smoke") {
-      const s = Math.round(p.size * (1.6 - a));
-      g.fillRect(x - s, y - s, s * 2, s * 2);
+    } else if (p.kind === "spark") {
+      // scintilla con la scia nella direzione del moto
+      const len = Math.min(3, Math.hypot(p.vx, p.vy) / 60);
+      g.fillRect(x, y, 1, 1);
+      if (len > 1) g.fillRect(Math.round(x - (p.vx / Math.hypot(p.vx, p.vy)) * len), Math.round(y - (p.vy / Math.hypot(p.vx, p.vy)) * len), 1, 1);
     } else g.fillRect(x, y, p.size, p.size);
   }
-  g.globalAlpha = 1;
-  for (const p of popups) {
-    const k = p.t / 1.3;
-    const y = Math.max(30, p.y - k * 24);
-    if (k > 0.75 && Math.floor(clock * 20) % 2) continue;
-    let s = p.big && p.t < 0.12 ? 16 : 8;
-    g.font = `${s}px ${FONT}`;
-    if (s === 16 && g.measureText(p.text).width > VW - 8) {
-      s = 8;
-      g.font = `${s}px ${FONT}`;
-    }
-    const hw = g.measureText(p.text).width / 2 + 3;
-    const x = clamp(p.x, hw, VW - hw);
-    text(p.text, x, y, s, p.color, "center");
+  for (const b of booms) {
+    const fr = BOOM[Math.min(8, Math.floor(b.t * 18))];
+    g.drawImage(fr, Math.round(b.x - camX) - 22, Math.round(b.y) - 22);
   }
-}
-
-function drawSnow() {
-  for (const f of flakes) {
-    g.fillStyle = f.s > 0.7 ? "#ffffff" : "rgba(255,255,255,0.6)";
-    const s = f.s > 0.8 ? 2 : 1;
-    g.fillRect(Math.round(f.x), Math.round(f.y), s, s);
+  for (const p of popups) {
+    const k = p.t / 1.4;
+    const y = Math.max(CEIL + 4, p.y - k * 26);
+    if (k > 0.75 && Math.floor(clock * 20) % 2) continue;
+    const scale = p.big && p.t < 0.12 ? 2 : 1;
+    const w = textWidth(p.text, scale) / 2 + 3;
+    txt(p.text, clamp(p.x, w, VW - w), y, p.color, { align: "center", scale });
   }
 }
 
 // ---------- HUD ----------
 function drawIcon(b: { x: number; y: number; w: number; h: number }, kind: "mute" | "pause") {
-  g.fillStyle = "rgba(11,13,38,0.6)";
+  g.fillStyle = C.S1;
   g.fillRect(b.x, b.y, b.w, b.h);
-  g.fillStyle = "#f4ecd8";
+  g.fillStyle = C.S4;
+  g.fillRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+  g.fillStyle = C.S2;
+  g.fillRect(b.x + 2, b.y + 2, b.w - 3, b.h - 3);
+  g.fillStyle = C.G6;
   const x = b.x + 4;
   const y = b.y + 4;
   if (kind === "pause") {
@@ -1871,7 +1482,7 @@ function drawIcon(b: { x: number; y: number; w: number; h: number }, kind: "mute
     g.fillRect(x + 2, y + 1, 1, 5);
     g.fillRect(x + 3, y, 1, 7);
     if (isMuted()) {
-      g.fillStyle = "#ff4d5e";
+      g.fillStyle = C.F4;
       for (let i = 0; i < 4; i++) {
         g.fillRect(x + 4 + i, y + 1 + i, 1, 1);
         g.fillRect(x + 7 - i, y + 1 + i, 1, 1);
@@ -1884,246 +1495,199 @@ function drawIcon(b: { x: number; y: number; w: number; h: number }, kind: "mute
 }
 
 function drawHud() {
-  text(String(score()), 6, 5, 8, "#ffffff");
-  text(`${Math.floor(dist)} M`, 6, 15, 8, "#ffd34a");
-  // sacco: quanto porta e quanto pesa
-  const sx = VW - 46;
-  const heavy = sack >= 40;
-  const sackCol = sack === 0 ? "#a9a3c8" : heavy ? (Math.floor(clock * 4) % 2 ? "#ff8a8a" : "#ffffff") : "#ffffff";
-  text(String(sack), sx, 5, 8, sackCol, "right");
-  // icona sacco
-  const ix = sx - 8 * String(sack).length - 12;
-  g.fillStyle = INK;
-  g.fillRect(ix - 1, 6, 9, 8);
-  g.fillRect(ix + 1, 4, 5, 3);
-  g.fillStyle = "#9a7448";
-  g.fillRect(ix, 7, 7, 6);
-  g.fillStyle = "#e0c08a";
-  g.fillRect(ix + 2, 5, 3, 2);
-  if (streak > 0) text(`x${streak}`, sx, 15, 8, "#62e08a", "right");
+  txt(String(score()), 6, 5, C.W, { scale: 2 });
+  txt(`${Math.floor(dist)} M`, 6, 22, C.F6);
+  // cristalli e moltiplicatore
+  let x = 6 + textWidth(`${Math.floor(dist)} M`) + 10;
+  g.drawImage(CRYSTAL[0], x, 20);
+  x += 13;
+  x += txt(String(gemsTotal), x, 22, C.T5) + 6;
+  if (mult > 1) txt(`X${mult}`, x, 22, Math.floor(clock * 4) % 2 ? C.F6 : C.F7);
   drawIcon(btnPause(), "pause");
   drawIcon(btnMute(), "mute");
-  // barre dei power-up
-  let by = 26;
-  const bar = (label: string, t: number, max: number, col: string) => {
-    text(label, 6, by, 8, col);
-    g.fillStyle = INK;
-    g.fillRect(6, by + 10, 52, 4);
+  // barre dei potenziamenti
+  let by = 34;
+  const bar = (label: string, t: number, max: number, col: Col) => {
+    txt(label, 6, by, col);
+    g.fillStyle = C.S1;
+    g.fillRect(6, by + 10, 54, 5);
+    g.fillStyle = C.S3;
+    g.fillRect(7, by + 11, 52, 3);
     g.fillStyle = col;
-    g.fillRect(7, by + 11, Math.round(50 * clamp(t / max, 0, 1)), 2);
-    by += 18;
+    g.fillRect(7, by + 11, Math.round(52 * clamp(t / max, 0, 1)), 3);
+    by += 19;
   };
-  if (P.mount === "moka") bar("MOKA", P.mountT, 4.2, "#e6e8f0");
-  if (P.mount === "panettone") bar("PANETTONE", P.mountT, 16, "#f3cf6a");
-  if (P.zamp > 0) bar("ZAMPOGNA", P.zamp, 9, "#62e08a");
-  // città
-  if (banner > 0 && state === "play") {
-    const a = clamp(Math.min(banner, 3 - banner) * 3, 0, 1);
-    g.globalAlpha = a;
-    const y = Math.round(VH * 0.3 - (1 - a) * 8);
-    text("BENVENUTA A", VW / 2, y, 8, "#ffd34a", "center");
-    waveText(bannerText, VW / 2, y + 12, 16, ["#ffffff", "#f4ecd8"], 2);
-    g.globalAlpha = 1;
+  if (P.mount === "ufo") bar("UFO", P.mountT, 14, C.T4);
+  if (P.mount === "warp") bar("IPERSPAZIO", P.mountT, 4.5, C.F6);
+  if (P.magnet > 0) bar("CALAMITA", P.magnet, 10, C.M5);
+  if (P.shield) {
+    txt("BOLLA", 6, by, C.T5);
+    by += 12;
   }
-  // primo tutorial
-  if (state === "play" && dist < 60) {
-    const tip = isTouch ? "TIENI PREMUTO PER VOLARE" : "TIENI PREMUTO SPAZIO";
-    if (Math.floor(clock * 2.5) % 2) text(tip, VW / 2, Math.round(VH * 0.3) + 38, 8, "#ffffff", "center");
-  } else if (state === "play" && sack > 0 && deliveries === 0 && chimneys.some((c) => c.state === "wait" && c.x - camX < VW && c.x - camX > P.x)) {
-    text("SCENDI SUI CAMINI", VW / 2, 34, 8, "#ffd34a", "center");
-    text("PER CONSEGNARE", VW / 2, 45, 8, "#ffd34a", "center");
+  // settore
+  const cx = VW / 2;
+  if (banner > 0 && state === "play") {
+    const a = Math.min(banner, 3.5 - banner);
+    if (a > 0.05 || Math.floor(clock * 20) % 2) {
+      const y = Math.round(CEIL + (FLOOR - CEIL) * 0.18);
+      txt(bannerSub, cx, y, C.F6, { align: "center" });
+      const sc = textWidth(bannerText, 2) < VW - 20 ? 2 : 1;
+      waveTxt(bannerText, cx, y + 12, [C.W, C.G6], sc, 1);
+    }
+  }
+  // missioni all'inizio della corsa
+  if (state === "play" && dist < 160) {
+    const y0 = Math.round(CEIL + (FLOOR - CEIL) * 0.18) + 40;
+    txt("MISSIONI", cx, y0, C.M5, { align: "center" });
+    missions.forEach((m, i) => txt(`${m.done ? "~" : "-"} ${m.text}`, cx, y0 + 12 + i * 11, m.done ? C.N4 : C.G6, { align: "center" }));
+    if (Math.floor(clock * 2.5) % 2) txt(isTouch ? "TIENI PREMUTO PER VOLARE" : "TIENI PREMUTO SPAZIO PER VOLARE", cx, y0 + 52, C.W, { align: "center" });
+  } else if (state === "play" && mult === 1 && stat.bestStreak === 0 && rings.some((r) => r.state === "wait" && r.x - camX < VW && r.x - camX > P.x)) {
+    txt("PASSA NEGLI ANELLI D'ORO", cx, CEIL + 8, C.F6, { align: "center" });
   }
 }
 
 // ---------- schermate ----------
-function drawLogo(cx: number, y: number, big: number) {
-  waveText("BEFANA", cx, y, big, ["#ffffff", "#f4ecd8"], 2);
-  y += big + 8;
-  waveText("TURBO", cx, y, big, ["#ffd34a", "#ff9a2a", "#ef4a2f", "#ff9a2a", "#ffd34a"], 2);
-  return y + big;
+const LOGO_ROWS = [C.F7, C.F6, C.F6, C.F5, C.F5, C.F4, C.F3];
+function drawLogo(cx: number, y: number, scale: number) {
+  const s = "ASTROMICIO";
+  const w = textWidth(s, scale);
+  let x = cx - w / 2;
+  let i = 0;
+  for (const ch of s) {
+    const dy = Math.round(Math.sin(clock * 4 + i * 0.6) * scale * 0.5);
+    txt(ch, x, y + dy, C.F6, { scale, rows: LOGO_ROWS, shadow: C.M2 });
+    x += textWidth(ch, scale) + scale;
+    i++;
+  }
+  return y + 7 * scale + scale * 2;
 }
 
 function drawTitle() {
-  g.fillStyle = "rgba(11,13,38,0.55)";
-  g.fillRect(0, 0, VW, VH);
+  veil(2);
   const cx = VW / 2;
-  const big = VW >= 300 ? 24 : 16;
-  let y = Math.round(VH * (VH < 260 ? 0.05 : 0.08));
-  if (VW >= 300) {
-    text("VIDEOGIOCHI DELLA MIA INFANZIA", cx, y, 8, "#a9a3c8", "center");
-    y += 14;
-  } else {
-    text("VIDEOGIOCHI DELLA", cx, y, 8, "#a9a3c8", "center");
-    text("MIA INFANZIA", cx, y + 10, 8, "#a9a3c8", "center");
-    y += 24;
-  }
-  const logoY = y;
-  y = drawLogo(cx, y, big) + 8;
-  // la Befana che svolazza accanto al logo, con la sua scia
-  g.font = `${big}px ${FONT}`;
-  const bx = Math.round(cx + g.measureText("TURBO").width / 2 + 30);
-  const by = Math.round(logoY + big * 1.6 + Math.sin(clock * 3) * 4);
-  for (let i = 0; i < 10; i++) {
-    g.fillStyle = pick(FIRE);
-    g.fillRect(bx - 22 - Math.round(rnd() * 26), by + 6 + Math.round(rnd() * 8), rint(2, 4), 2);
-  }
-  g.save();
-  g.translate(bx, by);
-  g.rotate(Math.sin(clock * 3) * -0.08);
-  g.scale(2, 2);
-  g.drawImage(SPR.normal[Math.floor(clock * 8) % 2 ? "fly1" : "fly2"], -12, -SPRITE_H / 2);
-  g.restore();
-  text(VW >= 300 ? "CONSEGNE ENTRO IL 6 GENNAIO" : "ENTRO IL 6 GENNAIO", cx, y, 8, "#62e08a", "center");
+  const scale = VW >= 330 ? 4 : 3;
+  let y = Math.round(Math.max(8, CEIL - 14));
+  txt("VIDEOGIOCHI DELLA MIA INFANZIA", cx, y, C.S6, { align: "center" });
   y += 16;
-  const lines = VW >= 300
-    ? [isTouch ? "TIENI PREMUTO: LA SCOPA SALE" : "TIENI PREMUTO SPAZIO: SI SALE", "CARAMELLE NEL SACCO, IL SACCO PESA", "SCENDI SUI CAMINI CON LA CALZA"]
-    : [isTouch ? "TIENI PREMUTO = SALI" : "SPAZIO = SALI", "IL SACCO PESA:", "SVUOTALO NEI CAMINI"];
-  lines.forEach((l, i) => text(l, cx, y + i * 11, 8, "#f4ecd8", "center"));
+  const logoY = y;
+  y = drawLogo(cx, y, scale) + 6;
+  // il gatto che svolazza col suo jetpack, ingrandito, a destra del logo
+  const bx = Math.round(cx + textWidth("ASTROMICIO", scale) / 2 + 40);
+  const by = Math.round(logoY + 26 + Math.sin(clock * 3) * 3);
+  if (bx + 36 < VW) {
+    g.save();
+    g.translate(bx, by);
+    g.scale(2, 2);
+    g.drawImage(FLAME.big[Math.floor(clock * 24) % 3], -13, 9);
+    g.drawImage(CAT.fly[Math.floor(clock * 8) % 4].img, -15, -17);
+    g.restore();
+  }
+  txt("UN GATTO, UN JETPACK, CINQUE SETTORI", cx, y, C.T4, { align: "center" });
+  y += 16;
+  const lines = [isTouch ? "TIENI PREMUTO: SI SALE" : "TIENI PREMUTO SPAZIO: SI SALE", "ANELLI D'ORO = CRISTALLI X2, X3...", "SCHIVA LASER, ARCHI E ASTEROIDI"];
+  lines.forEach((l, i) => txt(l, cx, y + i * 11, C.G6, { align: "center" }));
   y += lines.length * 11 + 4;
   if (best > 0) {
-    text(`RECORD ${best}`, cx, y, 8, "#ffd34a", "center");
-    y += 12;
+    txt(`RECORD ${best}`, cx, y, C.F6, { align: "center" });
+    y += 13;
   }
   placeForm(y + 2);
 }
 
 function drawOver() {
-  g.fillStyle = "rgba(11,13,38,0.82)";
-  g.fillRect(0, 0, VW, VH);
+  veil(3);
   const cx = VW / 2;
-  let y = Math.round(Math.max(VH * 0.06, VH / 2 - 125));
-  text(overLine, cx, y, 8, "#ff8a8a", "center");
-  y += 14;
-  waveText("FINE CORSA", cx, y, VW >= 300 ? 16 : 16, ["#ffffff", "#ffd34a"], 2);
-  y += 26;
+  let y = Math.round(Math.max(8, VH / 2 - 132));
+  txt(overLine, cx, y, C.F4, { align: "center" });
+  y += 13;
+  waveTxt("FINE CORSA", cx, y, [C.W, C.F6], 2, 1);
+  y += 24;
   const sc = score();
   const rows: [string, string][] = [
     ["PUNTI", String(sc)],
     ["METRI", String(Math.floor(dist))],
-    ["CONSEGNE", String(deliveries)],
-    ["CARAMELLE", String(candiesTotal)],
+    ["CRISTALLI", String(gemsTotal)],
+    ["ANELLI DI FILA", String(stat.bestStreak)],
     ["RECORD", String(best)],
   ];
   for (const [k, v] of rows) {
-    text(k, cx - 6, y, 8, "#a9a3c8", "right");
-    text(v, cx + 6, y, 8, "#ffffff", "left");
+    txt(k, cx - 6, y, C.S6, { align: "right" });
+    txt(v, cx + 6, y, C.W);
     y += 11;
   }
-  if (sc >= best && sc > 0) waveText("NUOVO RECORD!", cx, y + 2, 8, ["#ffd34a", "#62e08a", "#5ec8ff", "#ff8ad8"], 2);
+  if (sc >= best && sc > 0) waveTxt("NUOVO RECORD!", cx, y + 1, [C.F6, C.N4, C.T4, C.M5], 1, 1);
   y += 14;
-  if (overDelay <= 0 && Math.floor(clock * 2) % 2 === 0) text(isTouch ? "TOCCA PER RIPARTIRE" : "SPAZIO PER RIPARTIRE", cx, y, 8, "#ffffff", "center");
+  for (const m of missions) {
+    txt(`${m.done ? "~" : "-"} ${m.text}`, cx, y, m.done ? C.N4 : C.S6, { align: "center" });
+    y += 10;
+  }
+  y += 5;
+  if (overDelay <= 0 && Math.floor(clock * 2) % 2 === 0) txt(isTouch ? "TOCCA PER RIPARTIRE" : "SPAZIO PER RIPARTIRE", cx, y, C.W, { align: "center" });
   y += 11;
-  if (!isTouch) text("ESC: CAMBIA NOME", cx, y, 8, "#a9a3c8", "center");
+  if (!isTouch) txt("ESC: CAMBIA NOME", cx, y, C.S6, { align: "center" });
   y += 15;
   drawBoard(cx, y);
 }
 
 function drawBoard(cx: number, y: number) {
-  text("CLASSIFICA", cx, y, 8, "#ffd34a", "center");
+  txt("CLASSIFICA", cx, y, C.F6, { align: "center" });
   y += 12;
-  if (lbState === "loading") return text("...", cx, y, 8, "#a9a3c8", "center");
-  if (lbState === "off" || !lb) return text("OFFLINE", cx, y, 8, "#a9a3c8", "center");
-  if (!lb.rows.length) return text("SEI LA PRIMA!", cx, y, 8, "#62e08a", "center");
-  const w = Math.min(VW - 40, 200);
-  const row = (rank: number, who: string, pts: number, me: boolean) => {
-    const c = me ? "#62e08a" : "#f4ecd8";
-    text(`${rank}.`, cx - w / 2, y, 8, c, "left");
-    text(who, cx - w / 2 + 34, y, 8, c, "left");
-    text(String(pts), cx + w / 2, y, 8, c, "right");
+  if (lbState === "loading") return void txt("...", cx, y, C.S6, { align: "center" });
+  if (lbState === "off" || !lb) return void txt("OFFLINE", cx, y, C.S6, { align: "center" });
+  if (!lb.rows.length) return void txt("SEI IL PRIMO!", cx, y, C.N4, { align: "center" });
+  const w = Math.min(VW - 40, 170);
+  const row = (rank: number, who: string, p: number, me: boolean) => {
+    const c = me ? C.N4 : C.G6;
+    txt(`${rank}.`, cx - w / 2, y, c);
+    txt(who, cx - w / 2 + 26, y, c);
+    txt(String(p), cx + w / 2, y, c, { align: "right" });
     y += 10;
   };
   for (const r of lb.rows) row(r.rank, r.me ? "TU" : `#${r.tag}`, r.score, !!r.me);
   if (lb.me?.rank && lb.me.rank > lb.rows.length) row(lb.me.rank, "TU", lb.me.score, true);
-  text(`${lb.total} GIOCATORI`, cx, y + 2, 8, "#a9a3c8", "center");
-}
-
-// in verticale il tetto della fascia di volo è un filo di luci che si vede
-function drawCeiling() {
-  if (CEIL < 44) return;
-  const y0 = CEIL - 8;
-  const off = -((camX * 0.6) % 48);
-  for (let x = off - 48; x < VW + 48; x += 48) {
-    for (let k = 0; k <= 24; k++) {
-      const t = k / 24;
-      const lx = Math.round(x + t * 48);
-      const ly = Math.round(y0 + Math.sin(t * Math.PI) * 5);
-      g.fillStyle = "#5a5680";
-      g.fillRect(lx, ly, 1, 1);
-      if (k % 4 === 2) {
-        g.fillStyle = (Math.floor(clock * 3) + k / 4) % 3 ? CANDY[(k / 4 + Math.round(x / 48)) % 5] : "#4a4060";
-        g.fillRect(lx - 1, ly + 1, 2, 2);
-      }
-    }
-  }
+  txt(`${lb.total} GIOCATORI`, cx, y + 2, C.S6, { align: "center" });
 }
 
 function drawWorld() {
-  drawSky();
-  drawCeiling();
-  drawLayer("far", 0.12, FAR_W, 0);
-  drawVolcanoSmoke();
-  drawLayer("mid", 0.35, MID_W, 0);
-  drawFog();
-  drawHouses();
-  drawChimneys();
-  drawCandies();
-  drawBoxes();
-  drawDrones();
-  drawLights();
+  drawBackdrop();
+  drawRings(false);
+  drawGems();
+  drawPods();
+  drawRocks();
+  drawGates();
   drawPlayer();
-  drawRockets();
+  drawRings(true);
+  drawProbes();
   drawFx();
-  drawSnow();
-  // linee di velocità quando la moka spinge
-  if (speedMul > 1.25) {
-    g.fillStyle = `rgba(255,255,255,${(speedMul - 1.25) * 0.5})`;
-    for (let i = 0; i < 10; i++) {
-      const y = Math.floor(hash(i + Math.floor(clock * 20) * 13) * (ROOF - CEIL)) + CEIL;
-      const x = hash(i * 3 + Math.floor(clock * 20)) * VW;
-      g.fillRect(Math.round(x), y, 20 + Math.round(hash(i) * 30), 1);
-    }
-  }
+  drawBeams();
 }
 
 function drawCover() {
   drawWorld();
-  const grad = g.createLinearGradient(0, 0, 0, VH * 0.6);
-  grad.addColorStop(0, "rgba(11,13,38,0.75)");
-  grad.addColorStop(1, "rgba(11,13,38,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, VW, VH * 0.6);
-  drawLogo(VW / 2, 14, 32);
-  // la Befana in grande, sacco pieno, scia di fuoco e stelline
-  const bx = Math.round(VW * 0.6);
-  const by = Math.round(VH * 0.66);
-  let seed = 3;
-  const r = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  for (let i = 0; i < 90; i++) {
-    const t = r();
-    const x = bx - 36 - t * 150;
-    const y = by + 12 + t * 40 + (r() - 0.5) * (8 + t * 30);
-    g.fillStyle = t < 0.3 ? FIRE[Math.floor(r() * 2)] : t < 0.6 ? FIRE[2 + Math.floor(r() * 2)] : CANDY[Math.floor(r() * 5)];
-    const s = t < 0.5 ? 3 : 2;
-    if (t > 0.6 && r() < 0.5) {
-      g.fillRect(Math.round(x) - 2, Math.round(y), 5, 1);
-      g.fillRect(Math.round(x), Math.round(y) - 2, 1, 5);
-    } else g.fillRect(Math.round(x), Math.round(y), s, s);
-  }
+  veil(1, 0, 0, VW, 70);
+  drawLogo(VW / 2, 14, 4);
+  txt("UN GATTO, UN JETPACK, CINQUE SETTORI", VW / 2, 56, C.T5, { align: "center" });
+  // il gatto in grande con la fiammata
+  const bx = Math.round(VW * 0.42);
+  const by = Math.round(VH * 0.6);
   g.save();
   g.translate(bx, by);
-  g.rotate(-0.12);
   g.scale(3, 3);
-  g.drawImage(SPR.normal.fly2, -12, -SPRITE_H / 2);
-  sack = 16;
-  drawSack(0, 0);
+  g.drawImage(FLAME.big[1], -13, 9);
+  g.drawImage(CAT.fly[0].img, -15, -17);
   g.restore();
+  for (let i = 0; i < 40; i++) {
+    const t = hash(i * 3.1);
+    g.fillStyle = pick(SPARK);
+    g.fillRect(Math.round(bx - 36 - t * 30 + hash(i) * 12), Math.round(by + 40 + t * 50 + (hash(i * 7) - 0.5) * 20), 1, 1);
+  }
 }
 
 function draw() {
   g.save();
   if (shake > 0) {
-    const m = Math.min(5, shake * 12);
-    g.translate(Math.round(rand(-m, m)), Math.round(rand(-m, m)));
+    const m = Math.min(5, Math.ceil(shake * 12));
+    g.translate(rint(-m, m), rint(-m, m));
   }
   if (COVER) drawCover();
   else drawWorld();
@@ -2133,21 +1697,17 @@ function draw() {
     else {
       drawHud();
       if (paused) {
-        g.fillStyle = "rgba(11,13,38,0.7)";
-        g.fillRect(0, 0, VW, VH);
-        waveText("PAUSA", VW / 2, VH / 2 - 16, 16, ["#ffffff"], 2);
-        text(isTouch ? "TOCCA PER RIPRENDERE" : "P PER RIPRENDERE", VW / 2, VH / 2 + 8, 8, "#a9a3c8", "center");
+        veil(3);
+        waveTxt("PAUSA", VW / 2, VH / 2 - 16, [C.W], 2, 1);
+        txt(isTouch ? "TOCCA PER RIPRENDERE" : "P PER RIPRENDERE", VW / 2, VH / 2 + 8, C.S6, { align: "center" });
       }
       if (state === "over") drawOver();
     }
   }
   if (flash > 0) {
-    g.globalAlpha = Math.min(0.5, flash * 1.5);
-    g.fillStyle = flashColor;
+    g.fillStyle = checker(g, flashColor, flash > 0.12 ? 2 : 1);
     g.fillRect(0, 0, VW, VH);
-    g.globalAlpha = 1;
   }
-  g.drawImage(overlay, 0, 0);
   out.setTransform(1, 0, 0, 1, 0, 0);
   out.imageSmoothingEnabled = false;
   out.drawImage(buf, 0, 0, canvas.width, canvas.height);
@@ -2169,23 +1729,25 @@ function frame(t: number) {
 }
 
 layout();
-fitCanvas();
 reset();
 if (COVER) {
   // copertina: un po' di volo simulato, poi la scena si ferma su un bel momento
   autopilot = true;
-  sack = 14;
-  for (let i = 0; i < 300; i++) update(STEP);
-  P.y = ROOF - 70;
-  P.vy = -60;
-  candies = [];
-  lights = [];
-  rockets = [];
-  candyLine(camX + VW * 0.75, VH * 0.6, 6, -3);
-  addLight(camX + VW * 0.18, VH * 0.5, 50, -Math.PI / 4);
+  camX = 2 * ZONE_PX + 1800;
+  dist = camX / 10;
+  for (let i = 0; i < 60; i++) update(STEP);
+  gems = [];
+  gates = [];
+  rocks = [];
+  rings = [];
+  pods = [];
+  parts = [];
+  for (let i = 0; i < 7; i++) gems.push({ x: camX + VW * 0.62 + i * 14, y: VH * 0.55 - i * 4, big: i === 3, taken: false, magnet: false });
+  addGate(camX + VW * 0.86, VH * 0.42, 70, Math.PI / 2);
+  rocks.push({ x: camX + VW * 0.15, y: VH * 0.36, vx: 0, vy: 0, r: 16, size: 2, rot: 1, vr: 0, dead: false, near: false, done: false });
+  rings.push({ x: camX + VW * 0.72, y: VH * 0.78, state: "wait" });
   const loop = () => {
     clock += 1 / 60;
-    updateFx(1 / 60);
     draw();
     requestAnimationFrame(loop);
   };
@@ -2196,30 +1758,27 @@ if (COVER) {
 }
 if (location.hostname === "localhost")
   Object.assign(window, {
-    __bt: {
+    __am: {
       die: () => die("zap"),
       go: (m: number) => {
         camX = m * 10;
-        houses = [];
-        nextHouse = camX - 20;
-        nextChimney = camX + VW;
         nextX = camX + VW + 40;
-        chimneys = [];
-        lights = [];
-        candies = [];
+        nextRing = camX + VW * 1.5;
+        gates = [];
+        gems = [];
+        rocks = [];
+        rings = [];
+        lastZone = zoneIdx(m);
       },
-      box: () => giveBox(),
-      mount: (m: Mount) => {
-        P.mount = m;
-        P.mountT = m === "moka" ? 4.2 : 16;
-      },
-      sack: (n: number) => (sack = n),
+      pod: (k?: Power) => givePod(k),
       god: (on = true) => (godMode = on),
+      beam: () => (beamT = 0),
+      probe: () => (probeT = 0),
       get w() {
-        return { lights, rockets, drones, camX, px: P.x, speed: speed * speedMul, CEIL, ROOF, chimneys, vy: P.vy };
+        return { gates: gates.length, rocks: rocks.length, probes: probes.length, beams: beams.length, camX, px: P.x, speed: speed * speedMul, CEIL, FLOOR, VW, VH, S };
       },
       get s() {
-        return { state, dist, sack, streak, score: score(), y: P.y, mount: P.mount, kill: lastKill };
+        return { state, dist, mult, score: score(), y: P.y, mount: P.mount, kill: lastKill, gems: gemsTotal, missions };
       },
     },
   });
