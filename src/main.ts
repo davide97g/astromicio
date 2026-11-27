@@ -1,5 +1,5 @@
 import { beam, initAudio, isMuted, pauseMusic, setKey, setTempo, setUfo, sfx, startMusic, stopMusic, thrust, toggleMute } from "./audio";
-import { BIOMES, drawCeiling, drawGround, drawSpace, setBgDims } from "./bg";
+import { BIOMES, drawCeiling, drawGround, drawSpace, setBgDims, warm } from "./bg";
 import { C, checker, textCanvas, textWidth, type Col } from "./pix";
 import { board, player, setNick, submit, type Board } from "./scores";
 import { BOOM, BUBBLE, CAT, COIL, CRYSTAL, CRYSTAL_BIG, EMITTER, FLAME, NODE, POD, PROBE, RING, ROCKET, ROCKS, UFO, type Sprite } from "./sprite";
@@ -49,10 +49,10 @@ function layout() {
     VH = Math.min(Math.ceil(Hd / S), 960);
   }
   // fascia di volo: al massimo 290 pixel, il resto è spazio sopra e suolo sotto
-  const band = Math.min(VH - 50, VW < VH ? 340 : 290);
-  const extra = VH - 50 - band;
+  const band = Math.min(VH - 58, VW < VH ? 340 : 290);
+  const extra = VH - 58 - band;
   // in verticale lo spazio in più va quasi tutto sopra: il suolo resta vicino al pollice
-  CEIL = 24 + Math.round(extra * (VW < VH ? 0.72 : 0.55));
+  CEIL = 34 + Math.round(extra * (VW < VH ? 0.72 : 0.55));
   FLOOR = CEIL + band;
   buf.width = VW;
   buf.height = VH;
@@ -64,6 +64,8 @@ function layout() {
   nickForm.style.setProperty("--u", `${S / dpr}px`);
   formY = -1;
   setBgDims(VW, VH, CEIL, FLOOR);
+  // i settori dopo il primo si preparano uno alla volta, senza bloccare il gioco
+  BIOMES.forEach((_, i) => setTimeout(() => warm(i), 300 + i * 250));
 }
 window.addEventListener("resize", () => {
   layout();
@@ -1774,6 +1776,9 @@ if (location.hostname === "localhost")
       god: (on = true) => (godMode = on),
       beam: () => (beamT = 0),
       probe: () => (probeT = 0),
+      get o() {
+        return { gates, rocks, probes, beams, rings, camX, px: P.x, py: P.y, vy: P.vy, top: bandTop(), bot: bandBot(), clock, arcOn };
+      },
       get w() {
         return { gates: gates.length, rocks: rocks.length, probes: probes.length, beams: beams.length, camX, px: P.x, speed: speed * speedMul, CEIL, FLOOR, VW, VH, S };
       },

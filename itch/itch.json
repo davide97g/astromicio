@@ -1,5 +1,5 @@
 {
-  "project": "davide97g/befana-turbo",
+  "project": "davide97g/astromicio",
   "channel": "html5",
   "build": "bun run build",
   "dist": "dist"

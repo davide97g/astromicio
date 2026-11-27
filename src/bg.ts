@@ -501,3 +501,13 @@ export function drawCeiling(g: CanvasRenderingContext2D, bi: number, camX: numbe
 }
 
 export { RAMP };
+
+// prepara in anticipo i livelli di un settore (uno per volta, nei momenti morti)
+export function warm(bi: number) {
+  const b = BIOMES[bi];
+  cached(`sky${bi}`, () => skyTile(b));
+  cached(`neb${bi}`, () => nebLayer(b, bi));
+  cached(`far${bi}`, FAR[bi]);
+  cached(`mid${bi}`, () => midLayer(bi));
+  cached(`gr${bi}`, () => groundTile(bi));
+}
