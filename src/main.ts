@@ -531,7 +531,7 @@ const OVER_LINES = [
   "CI VEDIAMO IL 6 GENNAIO",
   "CARBONE PER TUTTI",
   "LA BEFANA VIEN DI NOTTE...",
-  "...E STANOTTE SI E' FERMATA",
+  "...STANOTTE SI E' FERMATA",
 ];
 const NEAR_WORDS = ["PELO!", "UHH!", "PER UN SOFFIO!", "SCIALLE SALVO!"];
 
@@ -570,7 +570,7 @@ function reset() {
   P.spin = 0;
   P.ground = true;
   nextX = VW + 60;
-  nextChimney = VW * 0.9;
+  nextChimney = VW * 2.2;
   nextHouse = -20;
   rocketT = 8;
   lastZone = 0;
@@ -1728,8 +1728,8 @@ function drawBoxes() {
 function drawSack(x: number, y: number) {
   if (sack <= 0) return;
   const r = Math.min(9, 2 + Math.sqrt(sack) * 0.95);
-  const cx = x - 6;
-  const cy = y + 2 - r * 0.6;
+  const cx = x - 8;
+  const cy = y + 4 - r * 1.7; // poggia sul manico, dietro la schiena
   g.fillStyle = INK;
   domeRows(g, Math.round(cx), Math.round(cy + r + 1), Math.round(r + 1), 1);
   g.save();
@@ -1766,7 +1766,7 @@ function drawBefana(x: number, y: number, frame: FrameName, white = false) {
 }
 
 function drawPlayer() {
-  if (state === "over") return;
+  if (state === "over" || COVER) return;
   const blink = P.inv > 0 && Math.floor(clock * 14) % 2 === 0;
   const x = P.x;
   const y = P.y;
@@ -1796,8 +1796,12 @@ function drawPlayer() {
     return;
   }
   if (blink) return;
-  drawSack(x, y);
   drawBefana(x, y, frame);
+  g.save();
+  g.translate(Math.round(x), Math.round(y));
+  g.rotate(P.rot);
+  drawSack(0, 0);
+  g.restore();
 }
 
 function drawFx() {
@@ -1830,8 +1834,12 @@ function drawFx() {
     const k = p.t / 1.3;
     const y = Math.max(30, p.y - k * 24);
     if (k > 0.75 && Math.floor(clock * 20) % 2) continue;
-    const s = p.big && p.t < 0.12 ? 16 : 8;
+    let s = p.big && p.t < 0.12 ? 16 : 8;
     g.font = `${s}px ${FONT}`;
+    if (s === 16 && g.measureText(p.text).width > VW - 8) {
+      s = 8;
+      g.font = `${s}px ${FONT}`;
+    }
     const hw = g.measureText(p.text).width / 2 + 3;
     const x = clamp(p.x, hw, VW - hw);
     text(p.text, x, y, s, p.color, "center");
@@ -1918,7 +1926,7 @@ function drawHud() {
   // primo tutorial
   if (state === "play" && dist < 60) {
     const tip = isTouch ? "TIENI PREMUTO PER VOLARE" : "TIENI PREMUTO SPAZIO";
-    if (Math.floor(clock * 2.5) % 2) text(tip, VW / 2, ROOF - 70, 8, "#ffffff", "center");
+    if (Math.floor(clock * 2.5) % 2) text(tip, VW / 2, Math.round(VH * 0.3) + 38, 8, "#ffffff", "center");
   } else if (state === "play" && sack > 0 && deliveries === 0 && chimneys.some((c) => c.state === "wait" && c.x - camX < VW && c.x - camX > P.x)) {
     text("SCENDI SUI CAMINI", VW / 2, 34, 8, "#ffd34a", "center");
     text("PER CONSEGNARE", VW / 2, 45, 8, "#ffd34a", "center");
@@ -1974,7 +1982,7 @@ function drawOver() {
   g.fillStyle = "rgba(11,13,38,0.82)";
   g.fillRect(0, 0, VW, VH);
   const cx = VW / 2;
-  let y = Math.round(VH * 0.06);
+  let y = Math.round(Math.max(VH * 0.06, VH / 2 - 125));
   text(overLine, cx, y, 8, "#ff8a8a", "center");
   y += 14;
   waveText("FINE CORSA", cx, y, VW >= 300 ? 16 : 16, ["#ffffff", "#ffd34a"], 2);
@@ -2030,7 +2038,7 @@ function drawCeiling() {
       const t = k / 24;
       const lx = Math.round(x + t * 48);
       const ly = Math.round(y0 + Math.sin(t * Math.PI) * 5);
-      g.fillStyle = INK;
+      g.fillStyle = "#5a5680";
       g.fillRect(lx, ly, 1, 1);
       if (k % 4 === 2) {
         g.fillStyle = (Math.floor(clock * 3) + k / 4) % 3 ? CANDY[(k / 4 + Math.round(x / 48)) % 5] : "#4a4060";
@@ -2057,6 +2065,15 @@ function drawWorld() {
   drawRockets();
   drawFx();
   drawSnow();
+  // linee di velocità quando la moka spinge
+  if (speedMul > 1.25) {
+    g.fillStyle = `rgba(255,255,255,${(speedMul - 1.25) * 0.5})`;
+    for (let i = 0; i < 10; i++) {
+      const y = Math.floor(hash(i + Math.floor(clock * 20) * 13) * (ROOF - CEIL)) + CEIL;
+      const x = hash(i * 3 + Math.floor(clock * 20)) * VW;
+      g.fillRect(Math.round(x), y, 20 + Math.round(hash(i) * 30), 1);
+    }
+  }
 }
 
 function drawCover() {
@@ -2067,6 +2084,30 @@ function drawCover() {
   g.fillStyle = grad;
   g.fillRect(0, 0, VW, VH * 0.6);
   drawLogo(VW / 2, 14, 32);
+  // la Befana in grande, sacco pieno, scia di fuoco e stelline
+  const bx = Math.round(VW * 0.6);
+  const by = Math.round(VH * 0.66);
+  let seed = 3;
+  const r = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  for (let i = 0; i < 90; i++) {
+    const t = r();
+    const x = bx - 36 - t * 150;
+    const y = by + 12 + t * 40 + (r() - 0.5) * (8 + t * 30);
+    g.fillStyle = t < 0.3 ? FIRE[Math.floor(r() * 2)] : t < 0.6 ? FIRE[2 + Math.floor(r() * 2)] : CANDY[Math.floor(r() * 5)];
+    const s = t < 0.5 ? 3 : 2;
+    if (t > 0.6 && r() < 0.5) {
+      g.fillRect(Math.round(x) - 2, Math.round(y), 5, 1);
+      g.fillRect(Math.round(x), Math.round(y) - 2, 1, 5);
+    } else g.fillRect(Math.round(x), Math.round(y), s, s);
+  }
+  g.save();
+  g.translate(bx, by);
+  g.rotate(-0.12);
+  g.scale(3, 3);
+  g.drawImage(SPR.normal.fly2, -12, -SPRITE_H / 2);
+  sack = 16;
+  drawSack(0, 0);
+  g.restore();
 }
 
 function draw() {
@@ -2128,9 +2169,18 @@ if (COVER) {
   for (let i = 0; i < 300; i++) update(STEP);
   P.y = ROOF - 70;
   P.vy = -60;
-  candyLine(camX + P.x + 30, ROOF - 76, 10);
-  addLight(camX + VW * 0.78, ROOF - 120, 56, Math.PI / 4);
-  draw();
+  candies = [];
+  lights = [];
+  rockets = [];
+  candyLine(camX + VW * 0.75, VH * 0.6, 6, -3);
+  addLight(camX + VW * 0.18, VH * 0.5, 50, -Math.PI / 4);
+  const loop = () => {
+    clock += 1 / 60;
+    updateFx(1 / 60);
+    draw();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
 } else {
   showForm(true);
   requestAnimationFrame(frame);
