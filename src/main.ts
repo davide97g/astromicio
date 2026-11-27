@@ -89,7 +89,7 @@ function fitCanvas() {
   SCALE = COVER ? 2 : Math.min(window.innerWidth / VW, window.innerHeight / VH);
   canvas.style.width = `${Math.round(VW * SCALE)}px`;
   canvas.style.height = `${Math.round(VH * SCALE)}px`;
-  nickForm.style.setProperty("--u", `${SCALE * 0.9}px`);
+  nickForm.style.setProperty("--u", `${SCALE * 0.75}px`);
   formY = -1;
   canvas.width = Math.round(VW * SCALE * dpr);
   canvas.height = Math.round(VH * SCALE * dpr);
@@ -150,7 +150,7 @@ function placeForm(y: number) {
 const keys = new Set<string>();
 const pointers = new Set<number>();
 let pressQueued = false; // fronte di salita (panettone, menu)
-let isTouch = false;
+let isTouch = matchMedia("(pointer: coarse)").matches;
 const FLY_KEYS = [" ", "arrowup", "w", "z", "x", "enter"];
 const held = () => pointers.size > 0 || FLY_KEYS.some((k) => keys.has(k));
 
@@ -759,7 +759,9 @@ function hit(kind: "zap" | "boom" | "drone") {
   die(kind);
 }
 
+let lastKill = "";
 function die(kind: "zap" | "boom" | "drone") {
+  lastKill = kind;
   state = "dying";
   thrust(false);
   if (kind === "zap") sfx.zap();
@@ -1937,14 +1939,6 @@ function drawHud() {
 function drawLogo(cx: number, y: number, big: number) {
   waveText("BEFANA", cx, y, big, ["#ffffff", "#f4ecd8"], 2);
   y += big + 8;
-  // TURBO con fiamme
-  g.font = `${big}px ${FONT}`;
-  const w = g.measureText("TURBO").width;
-  for (let i = 0; i < 14; i++) {
-    const fx = cx - w / 2 - 6 - rnd() * 30;
-    g.fillStyle = pick(FIRE);
-    g.fillRect(Math.round(fx), Math.round(y + 3 + rnd() * (big - 4)), rint(2, 5), 2);
-  }
   waveText("TURBO", cx, y, big, ["#ffd34a", "#ff9a2a", "#ef4a2f", "#ff9a2a", "#ffd34a"], 2);
   return y + big;
 }
@@ -1963,7 +1957,22 @@ function drawTitle() {
     text("MIA INFANZIA", cx, y + 10, 8, "#a9a3c8", "center");
     y += 24;
   }
+  const logoY = y;
   y = drawLogo(cx, y, big) + 8;
+  // la Befana che svolazza accanto al logo, con la sua scia
+  g.font = `${big}px ${FONT}`;
+  const bx = Math.round(cx + g.measureText("TURBO").width / 2 + 30);
+  const by = Math.round(logoY + big * 1.6 + Math.sin(clock * 3) * 4);
+  for (let i = 0; i < 10; i++) {
+    g.fillStyle = pick(FIRE);
+    g.fillRect(bx - 22 - Math.round(rnd() * 26), by + 6 + Math.round(rnd() * 8), rint(2, 4), 2);
+  }
+  g.save();
+  g.translate(bx, by);
+  g.rotate(Math.sin(clock * 3) * -0.08);
+  g.scale(2, 2);
+  g.drawImage(SPR.normal[Math.floor(clock * 8) % 2 ? "fly1" : "fly2"], -12, -SPRITE_H / 2);
+  g.restore();
   text(VW >= 300 ? "CONSEGNE ENTRO IL 6 GENNAIO" : "ENTRO IL 6 GENNAIO", cx, y, 8, "#62e08a", "center");
   y += 16;
   const lines = VW >= 300
@@ -2206,8 +2215,11 @@ if (location.hostname === "localhost")
       },
       sack: (n: number) => (sack = n),
       god: (on = true) => (godMode = on),
+      get w() {
+        return { lights, rockets, drones, camX, px: P.x, speed: speed * speedMul, CEIL, ROOF, chimneys, vy: P.vy };
+      },
       get s() {
-        return { state, dist, sack, streak, score: score(), y: P.y, mount: P.mount };
+        return { state, dist, sack, streak, score: score(), y: P.y, mount: P.mount, kill: lastKill };
       },
     },
   });
