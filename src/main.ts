@@ -551,6 +551,7 @@ function hit(kind: "zap" | "boom" | "rock") {
   if (P.shield) {
     P.shield = false;
     P.inv = 1.3;
+    buzz(50);
     sfx.pop();
     burst(P.x + camX, P.y, [C.T4, C.T5, C.W], 40, 220, 0, 1, "spark");
     shake = 0.25;
@@ -561,8 +562,16 @@ function hit(kind: "zap" | "boom" | "rock") {
   die(kind);
 }
 
+const buzz = (ms: number | number[]) => {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    /* niente vibrazione */
+  }
+};
 function die(kind: "zap" | "boom" | "rock") {
   lastKill = kind;
+  buzz([60, 40, 120]);
   state = "dying";
   thrust(false);
   beam(false);

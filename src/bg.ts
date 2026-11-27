@@ -278,7 +278,7 @@ function midLayer(bi: number) {
   const wrap = (x: number) => ((x % MID_W) + MID_W) % MID_W;
   if (bi === 0) {
     // stazione: moduli cilindrici, tralicci, pannelli solari
-    const dark = [C.S2, C.S3, C.S4, C.S5];
+    const dark = [C.S1, C.S2, C.S3, C.S4];
     for (let i = 0; i < 4; i++) {
       const x = Math.floor(i * 160 + R(i, 1) * 60);
       const y = Math.floor(top + H * (0.2 + R(i, 2) * 0.55));
@@ -292,7 +292,7 @@ function midLayer(bi: number) {
       }
       p.capsule(x, y, x + len, y, 9, dark);
       for (let k = 0; k < len; k += 6) {
-        p.set(x + k, y - 1, R(i * 9 + k, 4) > 0.5 ? C.F6 : C.S5);
+        p.set(x + k, y - 1, R(i * 9 + k, 4) > 0.7 ? C.F5 : C.S4);
         p.set(x + k, y, C.S2);
       }
       p.rect(x + len / 2 - 1, y - 9, 2, 18, C.S2);
