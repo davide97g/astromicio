@@ -594,7 +594,8 @@ function fillWorld() {
     chimneys.push({ x: nextChimney, state: "wait", puff: 0 });
     nextChimney += rand(620, 900) + D() * 150;
   }
-  while (nextX < camX + VW + 80) nextX += spawnPattern(nextX) + rand(90, 150) - D() * 50;
+  // la pausa tra un gruppo e l'altro è in tempo, non in pixel: a tutta velocità resta giocabile
+  while (nextX < camX + VW + 80) nextX += spawnPattern(nextX) + speed * rand(0.6, 1) * (1 - D() * 0.25);
 }
 
 const bandTop = () => CEIL + 6;
@@ -674,12 +675,14 @@ function spawnPattern(x: number): number {
   if (r < 0.8) {
     // slalom: alto, basso, alto
     const n = d > 0.4 ? 3 : 2;
-    const len = H * 0.5;
+    const len = H * 0.48;
+    const gap = Math.max(85, speed * 0.85);
+    const first = rnd() < 0.5 ? 0 : 1;
     for (let i = 0; i < n; i++) {
-      const top = i % 2 === (rnd() < 0.5 ? 0 : 1);
-      addLight(x + i * 85, top ? bandTop() + len / 2 : bandBot() - len / 2, len, Math.PI / 2);
+      const top = i % 2 === first;
+      addLight(x + i * gap, top ? bandTop() + len / 2 : bandBot() - len / 2, len, Math.PI / 2);
     }
-    return n * 85;
+    return n * gap;
   }
   if (r < 0.9 && dist > 500) {
     // droni delle consegne rapide (concorrenza)
@@ -692,8 +695,9 @@ function spawnPattern(x: number): number {
     return n * 70;
   }
   // scala di diagonali
-  for (let i = 0; i < 3; i++) addLight(x + i * 60, bandTop() + H * (0.25 + i * 0.25), 46, Math.PI / 4 * (i % 2 ? -1 : 1));
-  return 180;
+  const gap = Math.max(60, speed * 0.55);
+  for (let i = 0; i < 3; i++) addLight(x + i * gap, bandTop() + H * (0.25 + i * 0.25), 46, Math.PI / 4 * (i % 2 ? -1 : 1));
+  return gap * 3;
 }
 
 // ---------- effetti ----------
@@ -1051,6 +1055,7 @@ function simulate(dt: number) {
       if (autopilot) continue;
       sack++;
       candiesTotal++;
+      if (sack === 30 || sack === 60) popup(hcx, hcy - 20, sack === 30 ? "IL SACCO PESA!" : "SACCO STRAPIENO!", "#ff8a8a");
       sfx.candy();
       parts.push({ x: c.x, y: c.y, vx: 0, vy: -30, life: 0.25, max: 0.25, color: "#ffffff", size: 6, grav: 0, kind: "star" });
     }
@@ -1337,15 +1342,18 @@ function drawSky() {
 
 function drawLayer(kind: "far" | "mid", factor: number, w: number, yOff: number) {
   const { z, prev, t } = zoneBlend();
-  const off = Math.round(-((camX * factor) % w));
-  const draw = (zz: Zone, a: number) => {
+  const zi = zoneIdx(dist);
+  // il monumento (x=330 nello strato lontano) entra da destra poco dopo l'arrivo in città
+  const scroll = (start: number) => (kind === "far" ? (camX - start) * factor + 330 - VW * 1.05 : camX * factor);
+  const draw = (zz: Zone, a: number, start: number) => {
     if (a <= 0) return;
     g.globalAlpha = a;
     const c = layer(kind, zz);
+    const off = Math.round(-(((scroll(start) % w) + w) % w));
     for (let x = off; x < VW; x += w) g.drawImage(c, x, yOff);
   };
-  if (t < 1) draw(prev, 1);
-  draw(z, t);
+  if (t < 1) draw(prev, 1, (zi - 1) * ZONE_M * 10);
+  draw(z, t, zi * ZONE_M * 10);
   g.globalAlpha = 1;
 }
 
@@ -1361,7 +1369,8 @@ function drawFog() {
 function drawVolcanoSmoke() {
   const { z, t } = zoneBlend();
   if (z.land !== "napoli" && z.land !== "sicilia") return;
-  const off = -((camX * 0.12) % FAR_W);
+  const sc = (camX - zoneIdx(dist) * ZONE_M * 10) * 0.12 + 330 - VW * 1.05;
+  const off = -(((sc % FAR_W) + FAR_W) % FAR_W);
   const cx = off + 330;
   const top = ROOF - 6 - (z.land === "napoli" ? 90 : 100);
   g.globalAlpha = 0.35 * t;
@@ -1910,7 +1919,7 @@ function drawHud() {
   if (state === "play" && dist < 60) {
     const tip = isTouch ? "TIENI PREMUTO PER VOLARE" : "TIENI PREMUTO SPAZIO";
     if (Math.floor(clock * 2.5) % 2) text(tip, VW / 2, ROOF - 70, 8, "#ffffff", "center");
-  } else if (state === "play" && dist < 220 && sack > 0 && deliveries === 0) {
+  } else if (state === "play" && sack > 0 && deliveries === 0 && chimneys.some((c) => c.state === "wait" && c.x - camX < VW && c.x - camX > P.x)) {
     text("SCENDI SUI CAMINI", VW / 2, 34, 8, "#ffd34a", "center");
     text("PER CONSEGNARE", VW / 2, 45, 8, "#ffd34a", "center");
   }
