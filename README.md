@@ -14,15 +14,15 @@ sempre più veloci.
 - **Missioni**: tre a corsa, pescate a caso (cristalli, sfiorati, anelli di fila, metri senza toccare terra…), +250 l'una.
 - Classifica condivisa della serie (`src/scores.ts`, nick facoltativo, pubblica anonima).
 
-## Pixel art
+## Grafica
 
-Risoluzione logica alta, circa 480x270 (più alta o più larga a seconda dello schermo, in verticale ~390 di larghezza),
-ingrandita di un fattore intero di pixel del dispositivo, senza smussature. Tavolozza fissa di 45 colori in `src/pix.ts`.
-Gli sprite sono generati nel codice (`src/sprite.ts`): capsule e sfere ombreggiate con la luce in alto a sinistra e
-quantizzate sulle rampe della tavolozza, contorno automatico, dettagli a mano. Sfondi in `src/bg.ts`: stelle su tre
-strati, nebulose a rumore periodico retinate con Bayer, un astro per settore. Il font è un bitmap 5x7 disegnato a mano
-(il form del nick usa Press Start 2P di Google Fonts). Musica (synth-chiptune originale in La minore, trasposta a ogni
-settore) ed effetti, miagolio compreso, sono generati con Web Audio in `src/audio.ts`. Nessun asset esterno.
+Dalla v09 la grafica è dipinta: fogli di sprite e panorami generati con Codex image_gen su fondo verde o magenta
+(`art/raw/gen.sh`, prompt nello script, riferimento di stile `concept/02-powerups.png`), scontornati e ritagliati da
+`tools/cutout.py`, raccolti in `art/game` da `tools/art.sh` (pavimento e soffitto ritagliati da `tools/strips.py`,
+ripetuti specchiati). Il gioco ragiona in coordinate logiche (~480x270) e disegna su un buffer a piena risoluzione
+con lo smussamento acceso (`src/art.ts`). Laser, archi, raggi ed esplosioni sono disegnati nel codice a strati
+luminosi. Font Lilita One (OFL) in `art/game/lilita.woff2`. Musica ed effetti Web Audio in `src/audio.ts`.
+I vecchi `src/sprite.ts` e il font bitmap di `src/pix.ts` restano nel repo ma il gioco non li usa più.
 
 ```sh
 bun install

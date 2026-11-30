@@ -1,12 +1,12 @@
 import { beam, initAudio, isMuted, pauseMusic, setKey, setTempo, setUfo, sfx, startMusic, stopMusic, thrust, toggleMute } from "./audio";
 import { BIOMES, drawCeiling, drawGround, drawSpace, setBgDims, warm } from "./bg";
-import { C, checker, textCanvas, textWidth, type Col } from "./pix";
+import { A, put, putHalf, ready, strip, wOf, type Img } from "./art";
+import { C, checker, FONT, fontPx, OUTLINE, textWidth, type Col } from "./pix";
 import { board, player, setNick, submit, type Board } from "./scores";
-import { BOOM, BUBBLE, CAT, COIL, CRYSTAL, CRYSTAL_BIG, EMITTER, FLAME, NODE, POD, PROBE, RING, ROCKET, ROCKS, UFO, type Sprite } from "./sprite";
 
 // Astromicio: un gatto astronauta col jetpack attraversa cinque settori dello spazio.
 // Tieni premuto per salire. Gli anelli d'oro alzano il moltiplicatore dei cristalli, un anello mancato lo azzera.
-// Tutto è disegnato su un buffer a risoluzione logica (~480x270) e ingrandito di un fattore intero, senza smussare.
+// Coordinate logiche (~480x270); dalla v09 il buffer è a piena risoluzione (scala S) e la grafica è dipinta (src/art.ts).
 
 const COVER = new URLSearchParams(location.search).has("cover");
 const SPARK = [C.W, C.F7, C.F6, C.F5, C.F4];
@@ -44,7 +44,7 @@ function layout() {
   } else {
     const Wd = window.innerWidth * dpr;
     const Hd = window.innerHeight * dpr;
-    S = Math.max(1, Math.round(window.innerWidth >= window.innerHeight ? Hd / 300 : Wd / 360));
+    S = Math.max(1, window.innerWidth >= window.innerHeight ? Hd / 300 : Wd / 360);
     VW = Math.min(Math.ceil(Wd / S), 720);
     VH = Math.min(Math.ceil(Hd / S), 960);
   }
@@ -54,11 +54,10 @@ function layout() {
   // in verticale lo spazio in più va quasi tutto sopra: il suolo resta vicino al pollice
   CEIL = 34 + Math.round(extra * (VW < VH ? 0.72 : 0.55));
   FLOOR = CEIL + band;
-  buf.width = VW;
-  buf.height = VH;
-  g.imageSmoothingEnabled = false;
-  canvas.width = VW * S;
-  canvas.height = VH * S;
+  canvas.width = Math.round(VW * S);
+  canvas.height = Math.round(VH * S);
+  buf.width = canvas.width;
+  buf.height = canvas.height;
   canvas.style.width = `${(VW * S) / dpr}px`;
   canvas.style.height = `${(VH * S) / dpr}px`;
   nickForm.style.setProperty("--u", `${S / dpr}px`);
@@ -1121,20 +1120,40 @@ function segDist(px: number, py: number, ax: number, ay: number, bx: number, by:
 // ---------- disegno: testo ----------
 type TOpts = { scale?: number; align?: "left" | "center" | "right"; outline?: Col | null; shadow?: Col | null; rows?: Col[] };
 function txt(s: string, x: number, y: number, color: Col, o: TOpts = {}) {
-  const cv = textCanvas(s, color, { scale: o.scale, outline: o.outline, shadow: o.shadow, rows: o.rows });
-  const pad = o.outline === null ? 0 : (o.scale ?? 1);
-  let dx = Math.round(x) - pad;
-  if (o.align === "center") dx = Math.round(x - cv.width / 2);
-  else if (o.align === "right") dx = Math.round(x - cv.width + pad);
-  g.drawImage(cv, dx, Math.round(y) - pad);
-  return cv.width;
+  // testo vettoriale (Lilita One) con contorno spesso e ombra, come una volta il font bitmap: y è il bordo alto
+  const sc = o.scale ?? 1;
+  const px = fontPx(sc);
+  g.save();
+  g.font = `${px}px ${FONT}`;
+  g.textBaseline = "top";
+  g.textAlign = o.align ?? "left";
+  g.lineJoin = "round";
+  const yy = y - px * 0.1;
+  const w = g.measureText(s).width;
+  if (o.shadow) {
+    g.fillStyle = o.shadow;
+    g.fillText(s, x, yy + px * 0.16);
+  }
+  if (o.outline !== null) {
+    g.strokeStyle = o.outline ?? OUTLINE;
+    g.lineWidth = Math.max(2.2, px * 0.24);
+    g.strokeText(s, x, yy);
+  }
+  if (o.rows) {
+    const gr = g.createLinearGradient(0, yy + px * 0.15, 0, yy + px * 0.85);
+    o.rows.forEach((c, i) => gr.addColorStop(i / Math.max(1, o.rows!.length - 1), c));
+    g.fillStyle = gr;
+  } else g.fillStyle = color;
+  g.fillText(s, x, yy);
+  g.restore();
+  return Math.ceil(w);
 }
 function waveTxt(s: string, cx: number, y: number, colors: Col[], scale = 2, wave = 2) {
   const w = textWidth(s, scale);
   let x = cx - w / 2;
   let i = 0;
   for (const ch of s) {
-    const cw = textWidth(ch, scale) + scale;
+    const cw = textWidth(ch, scale) + scale * 0.6;
     txt(ch, x, y + Math.round(Math.sin(clock * 6 + i * 0.7) * wave), colors[i % colors.length], { scale });
     x += cw;
     i++;
@@ -1147,6 +1166,46 @@ function veil(density: 1 | 2 | 3, x = 0, y = 0, w = VW, h = VH) {
 }
 
 // ---------- disegno: mondo ----------
+const SKY_FILL = "#2a1233";
+function space(bi: number, x0: number, x1: number) {
+  g.save();
+  g.beginPath();
+  g.rect(x0, 0, x1 - x0, VH);
+  g.clip();
+  g.fillStyle = SKY_FILL;
+  g.fillRect(x0, 0, x1 - x0, VH);
+  // il panorama del settore copre tutta l'altezza, scorre piano e si ripete specchiato
+  strip(g, A.bg[bi], camX * 0.05, 0, Math.max(VH, ((VW * 0.75) * 9) / 16), x0, x1, true);
+  g.fillStyle = "rgba(28,10,40,0.32)";
+  g.fillRect(x0, 0, x1 - x0, VH);
+  // stelline che brillano davanti al panorama
+  for (let i = 0; i < 14; i++) {
+    const sx = (((hash(i * 7.7) * VW * 1.3 - camX * 0.08) % (VW + 20)) + VW + 20) % (VW + 20) - 10;
+    const sy = CEIL + hash(i * 3.3) * (FLOOR - CEIL);
+    const ph = Math.sin(clock * (1.5 + hash(i) * 3) + i * 2);
+    if (ph < 0.3 || sx < x0 || sx > x1) continue;
+    const r = 1.5 + ph * 2;
+    g.fillStyle = "rgba(255,244,214,0.9)";
+    g.beginPath();
+    g.moveTo(sx - r, sy);
+    g.quadraticCurveTo(sx, sy, sx, sy - r);
+    g.quadraticCurveTo(sx, sy, sx + r, sy);
+    g.quadraticCurveTo(sx, sy, sx, sy + r);
+    g.quadraticCurveTo(sx, sy, sx - r, sy);
+    g.fill();
+  }
+  g.restore();
+}
+function station() {
+  // soffitto e pavimento della stazione, uguali in tutti i settori: il bordo è il limite della fascia di volo
+  // sopra il soffitto (in verticale c'è spazio in più) resta il panorama del settore
+  const hc = 42;
+  strip(g, A.ceil, camX, CEIL - hc + 2, hc, 0, VW, true);
+  const hf = 40;
+  g.fillStyle = "#2a1230";
+  g.fillRect(0, FLOOR + hf - 6, VW, VH - FLOOR);
+  strip(g, A.floor, camX, FLOOR - 3, hf, 0, VW, true);
+}
 function drawBackdrop() {
   const zi = zoneIdx((camX + VW) / 10);
   const cur = biomeOf(zi);
@@ -1155,43 +1214,53 @@ function drawBackdrop() {
   const bx = start - camX; // confine sul suolo, in pixel dello schermo
   const sx = Math.round(VW + (bx - VW) * 0.75); // lo spazio lontano cambia più piano
   if (zi > 0 && sx > 0) {
-    drawSpace(g, prev, camX, camX - (zi - 1) * ZONE_PX, clock, 0, sx);
-    drawSpace(g, cur, camX, camX - start, clock, sx, VW);
-    g.fillStyle = checker(g, BIOMES[cur].line, 1);
-    g.fillRect(sx - 2, 0, 4, FLOOR);
-  } else drawSpace(g, cur, camX, camX - start, clock, 0, VW);
-  const gx = Math.round(bx);
-  if (zi > 0 && gx > 0) {
-    drawGround(g, prev, camX, 0, gx);
-    drawGround(g, cur, camX, gx, VW);
-    drawCeiling(g, prev, camX, clock, 0, gx);
-    drawCeiling(g, cur, camX, clock, gx, VW);
-  } else {
-    drawGround(g, cur, camX, 0, VW);
-    drawCeiling(g, cur, camX, clock, 0, VW);
-  }
-  // portale del settore: due fari e una tenda di luce
-  if (zi > 0 && gx > -20 && gx < VW + 20) {
+    space(prev, 0, sx);
+    space(cur, sx, VW);
+    // cucitura morbida fra i due panorami
+    const gr = g.createLinearGradient(sx - 24, 0, sx + 24, 0);
+    gr.addColorStop(0, "rgba(42,18,51,0)");
+    gr.addColorStop(0.5, "rgba(42,18,51,0.85)");
+    gr.addColorStop(1, "rgba(42,18,51,0)");
+    g.fillStyle = gr;
+    g.fillRect(sx - 24, 0, 48, VH);
+  } else space(cur, 0, VW);
+  // portale del settore: una tenda di luce fra soffitto e pavimento
+  const gx = bx;
+  if (zi > 0 && gx > -30 && gx < VW + 30) {
     const col = BIOMES[cur].line;
-    g.fillStyle = checker(g, col, 1);
-    g.fillRect(gx - 3, CEIL, 7, FLOOR - CEIL);
-    g.fillStyle = col;
-    for (let y = CEIL + ((Math.floor(clock * 60) % 12) - 12); y < FLOOR; y += 12) if (y >= CEIL) g.fillRect(gx, y, 1, 6);
-    for (const y of [CEIL - 8, FLOOR - 8]) {
-      g.fillStyle = C.S1;
-      g.fillRect(gx - 5, y, 11, 16);
-      g.fillStyle = C.G3;
-      g.fillRect(gx - 4, y + 1, 9, 14);
-      g.fillStyle = Math.floor(clock * 4) % 2 ? col : C.W;
-      g.fillRect(gx - 2, y + 5, 5, 5);
-    }
+    const n = parseInt(col.slice(1), 16);
+    const rgb = `${n >> 16},${(n >> 8) & 255},${n & 255}`;
+    const gr = g.createLinearGradient(gx - 14, 0, gx + 14, 0);
+    gr.addColorStop(0, `rgba(${rgb},0)`);
+    gr.addColorStop(0.5, `rgba(${rgb},${0.45 + Math.sin(clock * 8) * 0.1})`);
+    gr.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = gr;
+    g.fillRect(gx - 14, CEIL, 28, FLOOR - CEIL);
   }
+  station();
 }
+
+// linea luminosa a strati (laser, archi, raggi)
+function glow(pts: readonly (readonly [number, number])[], layers: readonly (readonly [string, number])[]) {
+  g.save();
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  for (const [c, w] of layers) {
+    g.strokeStyle = c;
+    g.lineWidth = w;
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.stroke();
+  }
+  g.restore();
+}
+const LASER = [["rgba(255,70,50,0.22)", 17], ["rgba(255,80,40,0.5)", 9], ["#ff5a2a", 5]] as const;
+const ARC = [["rgba(60,220,230,0.25)", 12], ["rgba(120,240,240,0.6)", 5.5], ["#c8fff6", 2.4]] as const;
 
 function drawGates() {
   for (const l of gates) {
     if (l.dead) continue;
-    const cx = Math.round(l.x - camX);
+    const cx = l.x - camX;
     if (cx < -100 || cx > VW + 100) continue;
     const ca = Math.cos(l.ang);
     const sa = Math.sin(l.ang);
@@ -1199,16 +1268,10 @@ function drawGates() {
     const ay = l.y - (sa * l.len) / 2;
     const bx = cx + (ca * l.len) / 2;
     const by = l.y + (sa * l.len) / 2;
-    const n = Math.max(2, Math.ceil(l.len));
     if (!l.arc) {
-      // laser: alone retinato, bordo arancio, anima bianca che sfarfalla
-      g.fillStyle = checker(g, C.F3, 2);
-      for (let i = 0; i <= n; i += 2) g.fillRect(Math.round(lerp(ax, bx, i / n)) - 3, Math.round(lerp(ay, by, i / n)) - 3, 7, 7);
-      g.fillStyle = C.F4;
-      for (let i = 0; i <= n; i++) g.fillRect(Math.round(lerp(ax, bx, i / n)) - 1, Math.round(lerp(ay, by, i / n)) - 1, 3, 3);
-      g.fillStyle = Math.floor(clock * 30) % 2 ? C.W : C.F7;
-      for (let i = 0; i <= n; i++) g.fillRect(Math.round(lerp(ax, bx, i / n)), Math.round(lerp(ay, by, i / n)), 1, 1);
-      for (const [ex, ey] of [[ax, ay], [bx, by]]) g.drawImage(NODE.laser[1], Math.round(ex) - 6, Math.round(ey) - 6);
+      // laser: alone rosso, anima bianca che sfarfalla, puntatori laser ai due capi
+      glow([[ax, ay], [bx, by]], [...LASER, [Math.floor(clock * 30) % 2 ? "#ffffff" : "#ffe9a8", 2.2]]);
+      for (const [ex, ey] of [[ax, ay], [bx, by]]) put(g, A.node, ex, ey, 18);
       continue;
     }
     // arco elettrico a intermittenza
@@ -1216,54 +1279,68 @@ function drawGates() {
     if (st > 0) {
       const segs = Math.max(3, Math.floor(l.len / 9));
       for (let k = 0; k < 2; k++) {
-        let px = ax;
-        let py = ay;
+        const pts: [number, number][] = [[ax, ay]];
         for (let i = 1; i <= segs; i++) {
           const t = i / segs;
           const j = i === segs ? 0 : (hash(Math.floor(clock * 20) + i * 7 + k * 31 + l.x) - 0.5) * 10;
-          const nx = ax + (bx - ax) * t - sa * j;
-          const ny = ay + (by - ay) * t + ca * j;
-          const m = Math.ceil(Math.hypot(nx - px, ny - py));
-          for (let s = 0; s <= m; s++) {
-            const qx = Math.round(lerp(px, nx, s / m));
-            const qy = Math.round(lerp(py, ny, s / m));
-            if (k === 0) {
-              g.fillStyle = checker(g, C.T2, 2);
-              g.fillRect(qx - 3, qy - 3, 7, 7);
-              g.fillStyle = C.T4;
-              g.fillRect(qx - 1, qy, 3, 1);
-              g.fillRect(qx, qy - 1, 1, 3);
-            }
-            g.fillStyle = k === 0 ? C.W : C.T5;
-            g.fillRect(qx, qy, 1, 1);
-          }
-          px = nx;
-          py = ny;
+          pts.push([ax + (bx - ax) * t - sa * j, ay + (by - ay) * t + ca * j]);
         }
+        glow(pts, k === 0 ? ARC : [["rgba(150,250,240,0.7)", 1.4]]);
       }
     } else if (st < 0) {
-      // sta per accendersi: scintille e linea tratteggiata
-      g.fillStyle = Math.floor(clock * 16) % 2 ? C.T3 : C.T2;
-      for (let i = 0; i <= n; i += 4) g.fillRect(Math.round(lerp(ax, bx, i / n)), Math.round(lerp(ay, by, i / n)), 1, 2);
+      // sta per accendersi: linea tratteggiata che lampeggia
+      g.save();
+      g.setLineDash([3, 4]);
+      g.strokeStyle = Math.floor(clock * 16) % 2 ? "rgba(120,240,240,0.8)" : "rgba(60,160,170,0.6)";
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.lineTo(bx, by);
+      g.stroke();
+      g.restore();
     }
-    const on = st !== 0 && (st > 0 || Math.floor(clock * 16) % 2 === 0) ? 1 : 0;
+    const on = st > 0 || (st < 0 && Math.floor(clock * 16) % 2 === 0);
     for (const [ex, ey, end] of [[ax, ay, -1], [bx, by, 1]] as const) {
       if (l.anchor && end === l.anchor) {
-        // l'estremo attaccato al suolo o al soffitto è una bobina
-        const img = l.anchor === 1 ? COIL.up : COIL.dn;
-        g.drawImage(img, Math.round(ex) - 6, l.anchor === 1 ? Math.round(ey) - 4 : Math.round(ey) - 12);
-      } else g.drawImage(NODE.arc[on], Math.round(ex) - 6, Math.round(ey) - 6);
+        // l'estremo attaccato al suolo o al soffitto è una bobina (tiragraffi elettrico)
+        put(g, A.coil, ex, ey, 28, { ay: 0.12, flipY: l.anchor === -1 });
+      } else {
+        if (on) {
+          const rg = g.createRadialGradient(ex, ey, 0, ex, ey, 12);
+          rg.addColorStop(0, "rgba(160,255,245,0.7)");
+          rg.addColorStop(1, "rgba(160,255,245,0)");
+          g.fillStyle = rg;
+          g.fillRect(ex - 12, ey - 12, 24, 24);
+        }
+        put(g, A.node, ex, ey, 13);
+      }
     }
   }
 }
 
 function drawRocks() {
   for (const r of rocks) {
-    const x = Math.round(r.x - camX);
+    const x = r.x - camX;
     if (x < -40 || x > VW + 40) continue;
-    const fr = ROCKS[r.size][((Math.floor((r.rot / (Math.PI * 2)) * 16) % 16) + 16) % 16];
-    g.drawImage(fr, x - (fr.width >> 1), Math.round(r.y) - (fr.height >> 1));
+    put(g, A.rocks[r.size], x, r.y, r.r * 2.5, { rot: r.rot });
   }
+}
+
+function warnSign(x: number, y: number, col: string) {
+  g.save();
+  g.lineJoin = "round";
+  g.beginPath();
+  g.moveTo(x, y - 8);
+  g.lineTo(x + 8, y + 6);
+  g.lineTo(x - 8, y + 6);
+  g.closePath();
+  g.fillStyle = col;
+  g.strokeStyle = OUTLINE;
+  g.lineWidth = 2.5;
+  g.stroke();
+  g.fill();
+  g.restore();
+  txt("!", x, y - 4, OUTLINE, { align: "center", outline: null });
 }
 
 function drawProbes() {
@@ -1272,108 +1349,120 @@ function drawProbes() {
       if (r.t < 0) continue;
       // segnale sul bordo destro: triangolo con il punto esclamativo
       const blink = r.phase === "lock" ? Math.floor(clock * 16) % 2 : Math.floor(clock * 6) % 2;
-      const x = VW - 16;
-      const y = Math.round(r.y);
       const col = r.phase === "lock" ? (blink ? C.F3 : C.F6) : blink ? C.F6 : C.F4;
-      g.fillStyle = C.S1;
-      for (let k = 0; k < 7; k++) g.fillRect(x - k - 1, y - 6 + k * 2, 2 * k + 3, 2);
-      g.fillRect(x - 8, y + 8, 17, 1);
-      g.fillStyle = col;
-      for (let k = 0; k < 7; k++) g.fillRect(x - k, y - 5 + k * 2, 2 * k + 1, 2);
-      g.fillStyle = C.S1;
-      g.fillRect(x, y - 2, 1, 4);
-      g.fillRect(x, y + 3, 1, 1);
+      warnSign(VW - 16, r.y, col);
       if (r.phase === "lock") {
-        g.fillStyle = checker(g, C.F3, 1);
-        g.fillRect(0, y, VW - 28, 1);
+        g.fillStyle = "rgba(255,80,50,0.35)";
+        g.fillRect(0, r.y - 0.5, VW - 28, 1);
       }
       continue;
     }
     if (r.dead && r.x > P.x) continue;
-    const sp = PROBE[Math.floor(clock * 10) % 2];
-    g.drawImage(sp.img, Math.round(r.x) - 10, Math.round(r.y) - 9);
+    // robot aspirapolvere cacciatore
+    put(g, A.vacuum, r.x + 1, r.y + Math.sin(clock * 20) * 0.6, 21);
   }
 }
 
 function drawBeams() {
   for (const b of beams) {
     const slide = b.phase === "warn" ? clamp(b.t / 0.25, 0, 1) : b.phase === "off" ? 1 - clamp(b.t / 0.3, 0, 1) : 1;
-    const ex = Math.round(lerp(-18, 0, slide));
+    const ex = lerp(-26, 0, slide);
     const y = b.y;
     if (b.phase === "warn") {
       if (Math.floor(clock * 8) % 2) {
-        g.fillStyle = C.F3;
-        for (let x = 16; x < VW - 16; x += 6) g.fillRect(x, y, 3, 1);
+        g.save();
+        g.setLineDash([4, 4]);
+        g.strokeStyle = "rgba(255,90,50,0.8)";
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.moveTo(22, y);
+        g.lineTo(VW - 22, y);
+        g.stroke();
+        g.restore();
       }
     } else if (b.phase === "charge") {
       const k = b.t / 0.4;
-      g.fillStyle = checker(g, C.F3, 2);
-      g.fillRect(14, y - Math.round(k * 4), VW - 28, Math.round(k * 8) + 1);
-      g.fillStyle = C.F5;
-      g.fillRect(14, y, VW - 28, 1);
+      g.fillStyle = "rgba(255,80,40,0.3)";
+      g.fillRect(20, y - k * 5, VW - 40, k * 10 + 1);
+      glow([[20, y], [VW - 20, y]], [["#ffb060", 1.2]]);
     } else if (b.phase === "fire") {
-      const w = b.t < 0.05 ? 8 : 5 + (Math.floor(clock * 30) % 2);
-      g.fillStyle = checker(g, C.F3, 2);
-      g.fillRect(0, y - w - 3, VW, w * 2 + 7);
-      g.fillStyle = C.F4;
-      g.fillRect(0, y - w, VW, w * 2 + 1);
-      g.fillStyle = C.F6;
-      g.fillRect(0, y - w + 2, VW, w * 2 - 3);
-      g.fillStyle = C.W;
-      g.fillRect(0, y - 1, VW, 3);
+      const w = b.t < 0.05 ? 9 : 6 + (Math.floor(clock * 30) % 2);
+      const gr = g.createLinearGradient(0, y - w - 6, 0, y + w + 6);
+      gr.addColorStop(0, "rgba(255,60,40,0)");
+      gr.addColorStop(0.25, "rgba(255,80,40,0.75)");
+      gr.addColorStop(0.42, "#ffc060");
+      gr.addColorStop(0.5, "#ffffff");
+      gr.addColorStop(0.58, "#ffc060");
+      gr.addColorStop(0.75, "rgba(255,80,40,0.75)");
+      gr.addColorStop(1, "rgba(255,60,40,0)");
+      g.fillStyle = gr;
+      g.fillRect(0, y - w - 6, VW, w * 2 + 12);
     }
-    const on = b.phase === "fire" || (b.phase === "charge" && Math.floor(clock * 20) % 2) ? 1 : 0;
-    g.drawImage(EMITTER[on].r, ex, y - 6);
-    g.drawImage(EMITTER[on].l, VW - 16 - ex, y - 6);
+    // cannoni a puntatore laser ai due bordi
+    put(g, A.cannon, ex + 12, y, 17);
+    put(g, A.cannon, VW - ex - 12, y, 17, { flip: true });
   }
 }
 
 function drawGems() {
   for (const c of gems) {
-    const x = Math.round(c.x - camX);
+    const x = c.x - camX;
     if (x < -10 || x > VW + 10) continue;
-    const fr = Math.floor(clock * 9 + c.x * 0.03) % 4;
-    const y = Math.round(c.y + Math.sin(clock * 4 + c.x * 0.05) * 1.5);
-    g.drawImage((c.big ? CRYSTAL_BIG : CRYSTAL)[fr], x - 5, y - 6);
-    if (fr === 0 && Math.floor(clock * 3 + c.x) % 5 === 0) {
-      g.fillStyle = C.W;
-      g.fillRect(x + 2, y - 4, 1, 1);
+    const y = c.y + Math.sin(clock * 4 + c.x * 0.05) * 1.5;
+    if (c.big) {
+      put(g, A.gem, x, y, 15, { rot: Math.sin(clock * 3 + c.x) * 0.15 });
+      continue;
     }
+    const sp = Math.cos(clock * 5 + c.x * 0.03);
+    put(g, A.coin[0], x, y, 13, { sx: Math.max(0.18, Math.abs(sp)) });
   }
 }
 function drawRings(front: boolean) {
   for (const r of rings) {
-    const x = Math.round(r.x - camX);
+    const x = r.x - camX;
     if (x < -20 || x > VW + 20) continue;
     const done = r.state === "done";
-    const img = front ? (done ? RING.frontDone : RING.front) : done ? RING.backDone : RING.back;
-    g.drawImage(img, x - 9, Math.round(r.y) - 25);
+    // collare d'oro col campanello: metà sinistra dietro al gatto, metà destra davanti
+    g.save();
+    if (done) g.globalAlpha = 0.4;
+    putHalf(g, A.collar, x, r.y + 2, 24, 54, front);
+    g.restore();
     if (!front && r.state === "wait" && state === "play") {
       // freccette che invitano a entrare
       const ax = x - 22 - (Math.floor(clock * 8) % 4);
       g.fillStyle = C.F6;
-      for (let k = 0; k < 3; k++) g.fillRect(ax + k, r.y - 2 + k, 1, 5 - 2 * k);
+      for (let k = 0; k < 3; k++) g.fillRect(ax + k * 1.5, r.y - 3 + k * 1.5, 1.5, 7 - 3 * k);
     }
   }
 }
 function drawPods() {
   for (const b of pods) {
-    const x = Math.round(b.x - camX);
-    const y = Math.round(b.y + Math.sin(clock * 3) * 3);
+    const x = b.x - camX;
+    const y = b.y + Math.sin(clock * 3) * 3;
     if (x < -20 || x > VW + 20) continue;
-    // alone a raggi retinato
-    g.fillStyle = checker(g, C.M3, 1);
-    const r = 14 + (Math.floor(clock * 6) % 2);
-    g.fillRect(x - r, y - 2, r * 2, 4);
-    g.fillRect(x - 2, y - r, 4, r * 2);
-    g.fillStyle = checker(g, C.M4, 1);
-    g.fillRect(x - 11, y - 11, 22, 22);
-    g.drawImage(POD[Math.floor(clock * 4) % 2], x - 9, y - 9);
+    const rg = g.createRadialGradient(x, y, 0, x, y, 20);
+    rg.addColorStop(0, "rgba(255,200,90,0.6)");
+    rg.addColorStop(1, "rgba(255,120,60,0)");
+    g.fillStyle = rg;
+    g.fillRect(x - 20, y - 20, 40, 40);
+    put(g, A.pod, x, y, 22, { rot: Math.sin(clock * 2.5) * 0.25 });
   }
 }
 
-function drawCat(spr: Sprite, x: number, y: number, white = false) {
-  g.drawImage(white ? spr.white : spr.img, Math.round(x) - 15, Math.round(y) - 17);
+// il gatto: tutte le pose alla stessa scala (alto 40 in corsa)
+const CAT_H = 48;
+const catK = () => (ready(A.run[0]) ? CAT_H / A.run[0].naturalHeight : 0.2);
+function catAt(img: Img, x: number, y: number, o: { ax?: number; ay?: number; rot?: number; flip?: boolean } = {}) {
+  if (!ready(img)) return;
+  put(g, img, x, y, img.naturalHeight * catK(), o);
+}
+function flameAt(x: number, y: number, big: boolean, rot = 0) {
+  const f = big ? A.flame[1 + (Math.floor(clock * 24) % 2)] : A.flame[0];
+  const h = (big ? 20 : 11) * (0.9 + Math.sin(clock * 60) * 0.1);
+  put(g, f, x, y, h, { ax: 0.5, ay: 0.08, rot });
+}
+function drawCat(img: Img, x: number, y: number) {
+  catAt(img, x, y);
 }
 
 function drawPlayer() {
@@ -1382,35 +1471,35 @@ function drawPlayer() {
   const x = P.x;
   const y = P.y;
   if (state === "dying") {
-    // capriole a scatti di 90 gradi
-    const q = ((Math.round(P.rot / (Math.PI / 2)) % 4) + 4) % 4;
-    g.save();
-    g.translate(Math.round(x), Math.round(y));
-    g.rotate((q * Math.PI) / 2);
-    g.drawImage(CAT.dead.img, -15, -17);
-    g.restore();
+    // rotola, poi resta steso a pancia in giù
+    if (P.ground && P.vy === 0) catAt(A.dead, x, FLOOR + 1, { ay: 1 });
+    else catAt(A.fall, x, y, { rot: P.rot });
     return;
   }
   if (P.mount === "ufo") {
-    const bob = Math.round(Math.sin(clock * 3));
-    const sp = UFO[Math.floor(clock * 8) % 3];
-    if (!blink) g.drawImage(sp.img, Math.round(x) - 22, Math.round(y) - 20 + bob);
-    // raggio traente sotto
-    g.fillStyle = checker(g, C.T3, 1);
-    g.fillRect(Math.round(x) - 5, Math.round(y) + 14 + bob, 11, 6);
+    // scatola di cartone volante, il gatto ci sta dentro e spunta col casco
+    const bob = Math.sin(clock * 3) * 1.5;
+    if (!blink) {
+      catAt(A.up, x - 4, y - 17 + bob, { rot: -0.1 });
+      put(g, A.box, x, y - 2 + bob, 40);
+    }
+    g.fillStyle = "rgba(90,230,220,0.25)";
+    g.beginPath();
+    g.moveTo(x - 4, y + 14 + bob);
+    g.lineTo(x + 4, y + 14 + bob);
+    g.lineTo(x + 8, y + 22 + bob);
+    g.lineTo(x - 8, y + 22 + bob);
+    g.fill();
     return;
   }
   if (P.mount === "warp") {
-    const fl = FLAME.big[Math.floor(clock * 30) % 3];
-    g.save();
-    g.translate(Math.round(x) - 20, Math.round(y) + 6);
-    g.rotate(Math.PI / 2);
-    g.drawImage(fl, -4, 0);
-    g.restore();
-    g.drawImage(ROCKET.img, Math.round(x) - 21, Math.round(y) - 1);
-    drawCat(CAT.fly[0], x, y - 9);
+    // pesce-razzo dell'iperspazio, il gatto in sella
+    const fw = wOf(A.fish, 36);
+    flameAt(x - fw / 2 + 3, y + 7, true, Math.PI / 2);
+    put(g, A.fish, x, y + 8, 36);
+    catAt(A.fly, x - 2, y - 12);
     // linee di velocità
-    g.fillStyle = C.W;
+    g.fillStyle = "rgba(255,244,220,0.8)";
     for (let i = 0; i < 12; i++) {
       const ly = CEIL + Math.floor(hash(i + Math.floor(clock * 24) * 13) * (FLOOR - CEIL));
       const lx = Math.floor(hash(i * 3 + Math.floor(clock * 24)) * VW);
@@ -1419,51 +1508,102 @@ function drawPlayer() {
     return;
   }
   if (blink) return;
-  // fiamma del jetpack
-  if (P.thrusting) g.drawImage(FLAME.big[Math.floor(clock * 24) % 3], Math.round(x) - 13, Math.round(y) + 9);
-  else if (!P.ground) g.drawImage(FLAME.small[Math.floor(clock * 24) % 3], Math.round(x) - 13, Math.round(y) + 9);
-  let spr: Sprite;
-  if (P.ground) spr = CAT.run[Math.floor(P.runT) % 4];
-  else if (P.vy > 140) spr = CAT.fall;
-  else spr = Math.floor(clock * 37) % 97 === 0 ? CAT.blink : CAT.fly[Math.floor(clock * 8) % 4];
-  drawCat(spr, x, y);
-  if (P.shield) g.drawImage(BUBBLE[Math.floor(clock * 4) % 2], Math.round(x) - 18, Math.round(y) - 19);
-  if (P.magnet > 0 && Math.floor(clock * 5) % 2) {
-    g.fillStyle = checker(g, C.M4, 1);
-    const r = 20 + (Math.floor(clock * 10) % 6);
-    g.fillRect(Math.round(x) - r, Math.round(y), r * 2, 1);
-    g.fillRect(Math.round(x), Math.round(y) - r, 1, r * 2);
+  const K = catK();
+  let img: Img;
+  if (P.ground) img = A.run[Math.floor(P.runT) % 4];
+  else if (P.vy > 140) img = A.fall;
+  else img = P.thrusting ? A.up : A.fly;
+  // fiamma dal fondo della scatoletta-jetpack (dietro, a sinistra del gatto)
+  const cw = ready(img) ? img.naturalWidth * K : 34;
+  if (!P.ground) flameAt(x - cw * 0.3, y + 10, P.thrusting);
+  if (P.ground) catAt(img, x, y + 15, { ay: 1 });
+  else catAt(img, x, y, { rot: clamp(P.vy / 900, -0.12, 0.18) });
+  if (P.shield) {
+    // bolla di lana: sfera traslucida con il gomitolo che le gira attorno
+    const r = 22;
+    const rg = g.createRadialGradient(x - 6, y - 8, 2, x, y, r);
+    rg.addColorStop(0, "rgba(255,220,250,0.35)");
+    rg.addColorStop(0.75, "rgba(230,110,200,0.18)");
+    rg.addColorStop(1, "rgba(250,140,220,0.6)");
+    g.fillStyle = rg;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "rgba(255,190,240,0.9)";
+    g.lineWidth = 1.6;
+    g.stroke();
+    const a = clock * 2.2;
+    put(g, A.yarn, x + Math.cos(a) * r, y + Math.sin(a) * r, 10, { rot: a });
   }
+  if (P.magnet > 0) {
+    g.strokeStyle = `rgba(240,122,184,${0.35 + Math.sin(clock * 10) * 0.2})`;
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(x, y, 22 + ((clock * 30) % 10), 0, Math.PI * 2);
+    g.stroke();
+  }
+}
+
+function drawBoom(x: number, y: number, t: number) {
+  // esplosione cartoon: palla di fuoco che si gonfia e sbuffi di fumo
+  const k = clamp(t / 0.5, 0, 1);
+  const R = 6 + Math.sqrt(k) * 18;
+  g.save();
+  g.globalAlpha = 1 - k * k;
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05 + 0.3;
+    const d = R * 0.6 * Math.sqrt(k);
+    g.fillStyle = k > 0.45 ? "#6a4060" : "#ff8a3a";
+    g.beginPath();
+    g.arc(x + Math.cos(a) * d, y + Math.sin(a) * d - k * 6, R * 0.45, 0, Math.PI * 2);
+    g.fill();
+  }
+  const rg = g.createRadialGradient(x, y, 0, x, y, R);
+  rg.addColorStop(0, "#fff4b4");
+  rg.addColorStop(0.4, "#ffd65c");
+  rg.addColorStop(0.8, "#ff7a2a");
+  rg.addColorStop(1, "rgba(200,50,40,0)");
+  g.fillStyle = rg;
+  g.beginPath();
+  g.arc(x, y, R * (1 - k * 0.5), 0, Math.PI * 2);
+  g.fill();
+  g.restore();
 }
 
 function drawFx() {
   for (const p of parts) {
-    const x = Math.round(p.x - camX);
-    const y = Math.round(p.y);
+    const x = p.x - camX;
+    const y = p.y;
     if (x < -10 || x > VW + 10) continue;
     const a = clamp(p.life / p.max, 0, 1);
     if (p.kind === "smoke") {
-      const s = Math.max(1, Math.round(p.size * (1.6 - a)));
+      const s = Math.max(1, p.size * (1.6 - a));
       g.fillStyle = checker(g, p.color, a > 0.5 ? 2 : 1);
-      g.fillRect(x - s, y - s, s * 2, s * 2);
+      g.beginPath();
+      g.arc(x, y, s, 0, Math.PI * 2);
+      g.fill();
       continue;
     }
     g.fillStyle = a < 0.3 && p.kind === "spark" ? C.F4 : p.color;
     if (p.kind === "plus") {
-      const s = Math.max(1, Math.round(p.size * a));
-      g.fillRect(x - s, y, s * 2 + 1, 1);
-      g.fillRect(x, y - s, 1, s * 2 + 1);
+      const s = Math.max(1, p.size * a);
+      g.fillRect(x - s, y - 0.5, s * 2 + 1, 1);
+      g.fillRect(x - 0.5, y - s, 1, s * 2 + 1);
     } else if (p.kind === "spark") {
-      // scintilla con la scia nella direzione del moto
-      const len = Math.min(3, Math.hypot(p.vx, p.vy) / 60);
-      g.fillRect(x, y, 1, 1);
-      if (len > 1) g.fillRect(Math.round(x - (p.vx / Math.hypot(p.vx, p.vy)) * len), Math.round(y - (p.vy / Math.hypot(p.vx, p.vy)) * len), 1, 1);
-    } else g.fillRect(x, y, p.size, p.size);
+      const sp = Math.hypot(p.vx, p.vy) || 1;
+      const len = Math.min(4, sp / 50);
+      g.save();
+      g.strokeStyle = g.fillStyle as string;
+      g.lineWidth = 1.2;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x - (p.vx / sp) * len, y - (p.vy / sp) * len);
+      g.stroke();
+      g.restore();
+    } else g.fillRect(x, y, p.size * 1.3, p.size * 1.3);
   }
-  for (const b of booms) {
-    const fr = BOOM[Math.min(8, Math.floor(b.t * 18))];
-    g.drawImage(fr, Math.round(b.x - camX) - 22, Math.round(b.y) - 22);
-  }
+  for (const b of booms) drawBoom(b.x - camX, b.y, b.t);
   for (const p of popups) {
     const k = p.t / 1.4;
     const y = Math.max(CEIL + 4, p.y - k * 26);
@@ -1510,7 +1650,7 @@ function drawHud() {
   txt(`${Math.floor(dist)} M`, 6, 22, C.F6);
   // cristalli e moltiplicatore
   let x = 6 + textWidth(`${Math.floor(dist)} M`) + 10;
-  g.drawImage(CRYSTAL[0], x, 20);
+  put(g, A.coin[0], x + 5, 25, 11);
   x += 13;
   x += txt(String(gemsTotal), x, 22, C.T5) + 6;
   if (mult > 1) txt(`X${mult}`, x, 22, Math.floor(clock * 4) % 2 ? C.F6 : C.F7);
@@ -1550,7 +1690,7 @@ function drawHud() {
   if (state === "play" && dist < 160) {
     const y0 = Math.round(CEIL + (FLOOR - CEIL) * 0.18) + 40;
     txt("MISSIONI", cx, y0, C.M5, { align: "center" });
-    missions.forEach((m, i) => txt(`${m.done ? "~" : "-"} ${m.text}`, cx, y0 + 12 + i * 11, m.done ? C.N4 : C.G6, { align: "center" }));
+    missions.forEach((m, i) => txt(`${m.done ? "✓" : "•"} ${m.text}`, cx, y0 + 12 + i * 11, m.done ? C.N4 : C.G6, { align: "center" }));
     if (Math.floor(clock * 2.5) % 2) txt(isTouch ? "TIENI PREMUTO PER VOLARE" : "TIENI PREMUTO SPAZIO PER VOLARE", cx, y0 + 52, C.W, { align: "center" });
   } else if (state === "play" && mult === 1 && stat.bestStreak === 0 && rings.some((r) => r.state === "wait" && r.x - camX < VW && r.x - camX > P.x)) {
     txt("PASSA NEGLI ANELLI D'ORO", cx, CEIL + 8, C.F6, { align: "center" });
@@ -1559,9 +1699,10 @@ function drawHud() {
 
 // ---------- schermate ----------
 const LOGO_ROWS = [C.F7, C.F6, C.F6, C.F5, C.F5, C.F4, C.F3];
+const logoW = (scale: number) => [..."ASTROMICIO"].reduce((w, ch) => w + textWidth(ch, scale) + scale, -scale);
 function drawLogo(cx: number, y: number, scale: number) {
   const s = "ASTROMICIO";
-  const w = textWidth(s, scale);
+  const w = logoW(scale);
   let x = cx - w / 2;
   let i = 0;
   for (const ch of s) {
@@ -1583,14 +1724,14 @@ function drawTitle() {
   const logoY = y;
   y = drawLogo(cx, y, scale) + 6;
   // il gatto che svolazza col suo jetpack, ingrandito, a destra del logo
-  const bx = Math.round(cx + textWidth("ASTROMICIO", scale) / 2 + 40);
+  const bx = Math.round(cx + logoW(scale) / 2 + 34);
   const by = Math.round(logoY + 26 + Math.sin(clock * 3) * 3);
   if (bx + 36 < VW) {
     g.save();
     g.translate(bx, by);
-    g.scale(2, 2);
-    g.drawImage(FLAME.big[Math.floor(clock * 24) % 3], -13, 9);
-    g.drawImage(CAT.fly[Math.floor(clock * 8) % 4].img, -15, -17);
+    g.scale(1.6, 1.6);
+    flameAt(-11, 10, true);
+    catAt(A.up, 0, 0);
     g.restore();
   }
   txt("UN GATTO, UN JETPACK, CINQUE SETTORI", cx, y, C.T4, { align: "center" });
@@ -1629,7 +1770,7 @@ function drawOver() {
   if (sc >= best && sc > 0) waveTxt("NUOVO RECORD!", cx, y + 1, [C.F6, C.N4, C.T4, C.M5], 1, 1);
   y += 14;
   for (const m of missions) {
-    txt(`${m.done ? "~" : "-"} ${m.text}`, cx, y, m.done ? C.N4 : C.S6, { align: "center" });
+    txt(`${m.done ? "✓" : "•"} ${m.text}`, cx, y, m.done ? C.N4 : C.S6, { align: "center" });
     y += 10;
   }
   y += 5;
@@ -1683,9 +1824,9 @@ function drawCover() {
   const by = Math.round(VH * 0.6);
   g.save();
   g.translate(bx, by);
-  g.scale(3, 3);
-  g.drawImage(FLAME.big[1], -13, 9);
-  g.drawImage(CAT.fly[0].img, -15, -17);
+  g.scale(2.2, 2.2);
+  flameAt(-11, 10, true);
+  catAt(A.up, 0, 0);
   g.restore();
   for (let i = 0; i < 40; i++) {
     const t = hash(i * 3.1);
@@ -1695,6 +1836,9 @@ function drawCover() {
 }
 
 function draw() {
+  g.setTransform(S, 0, 0, S, 0, 0);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
   g.save();
   if (shake > 0) {
     const m = Math.min(5, Math.ceil(shake * 12));
@@ -1720,8 +1864,7 @@ function draw() {
     g.fillRect(0, 0, VW, VH);
   }
   out.setTransform(1, 0, 0, 1, 0, 0);
-  out.imageSmoothingEnabled = false;
-  out.drawImage(buf, 0, 0, canvas.width, canvas.height);
+  out.drawImage(buf, 0, 0);
 }
 
 // ---------- loop ----------

@@ -4,3 +4,8 @@ itch/out
 *.zip
 .DS_Store
 .start
+art/raw/*.png
+art/raw/log-*
+art/cut
+concept/*.png
+concept/log-*

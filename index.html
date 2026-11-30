@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <title>Astromicio</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="preload" href="art/lilita.woff2" as="font" type="font/woff2" crossorigin />
     <style>
+      @font-face {
+        font-family: "Lilita One";
+        src: url("art/lilita.woff2") format("woff2");
+        font-display: block;
+      }
       html,
       body {
         margin: 0;
@@ -28,7 +28,7 @@
       }
       canvas {
         display: block;
-        image-rendering: pixelated;
+        image-rendering: auto;
       }
       /* nick prima di giocare: --u = un pixel del gioco in px CSS */
       .nick {
@@ -39,7 +39,7 @@
         width: min(calc(220 * var(--u)), 92vw);
         display: grid;
         gap: calc(5 * var(--u));
-        font: calc(8 * var(--u)) / 1.4 "Press Start 2P", monospace;
+        font: calc(8 * var(--u)) / 1.4 "Lilita One", sans-serif;
         color: #d2d8ea;
         text-align: center;
         -webkit-user-select: text;

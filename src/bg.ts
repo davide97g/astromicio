@@ -2,7 +2,10 @@
 // retinata con Bayer, un astro lontano per settore, strutture a media distanza e il suolo.
 // Tutto prerenderizzato su canvas (una volta per misura dello schermo) e fatto scorrere in parallasse.
 import { bayer, C, checker, Pix, RAMP } from "./pix";
-import { hash2 } from "./sprite";
+function hash2(x: number, y: number, s = 0) {
+  const h = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453;
+  return h - Math.floor(h);
+}
 
 export type Biome = {
   name: string;

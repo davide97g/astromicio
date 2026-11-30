@@ -214,25 +214,26 @@ export function fromMap(rows: string[], legend: Record<string, Col>) {
   return p;
 }
 
-// pattern a scacchi di un colore (bagliori retinati sul canvas)
-const pats = new Map<string, CanvasPattern>();
-export function checker(g: CanvasRenderingContext2D, c: Col, density: 1 | 2 | 3 = 2) {
+// velo di un colore: era un retino a scacchi, dalla v09 (grafica dipinta) è trasparenza vera
+const pats = new Map<string, string>();
+export function checker(_g: CanvasRenderingContext2D, c: Col, density: 1 | 2 | 3 = 2) {
   const k = `${c}${density}`;
   let p = pats.get(k);
   if (!p) {
-    const cv = document.createElement("canvas");
-    cv.width = cv.height = 4;
-    const x = cv.getContext("2d")!;
-    x.fillStyle = c;
-    for (let j = 0; j < 4; j++)
-      for (let i = 0; i < 4; i++) {
-        const t = bayer(i, j);
-        if (t < density / 4) x.fillRect(i, j, 1, 1);
-      }
-    p = g.createPattern(cv, "repeat")!;
+    const n = parseInt(c.slice(1), 16);
+    p = `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${[0, 0.28, 0.5, 0.78][density]})`;
     pats.set(k, p);
   }
   return p;
+}
+
+// ---------- font vettoriale (v09): Lilita One, caricato da art/lilita.woff2 ----------
+export const FONT = '"Lilita One", "Arial Rounded MT Bold", sans-serif';
+export const fontPx = (scale = 1) => 10 * scale;
+const mctx = document.createElement("canvas").getContext("2d")!;
+export function vWidth(s: string, scale = 1) {
+  mctx.font = `${fontPx(scale)}px ${FONT}`;
+  return Math.ceil(mctx.measureText(s).width);
 }
 
 // ---------- font bitmap 5x7 (larghezza variabile) ----------
@@ -299,6 +300,9 @@ export function glyphOf(ch: string) {
   return GLYPHS[ACC[u] ?? u] ?? GLYPHS["?"];
 }
 export function textWidth(s: string, scale = 1) {
+  return vWidth(s, scale);
+}
+export function pixTextWidth(s: string, scale = 1) {
   let w = 0;
   for (const ch of s) w += (glyphOf(ch)[0].length + 1) * scale;
   return Math.max(0, w - scale);
@@ -315,7 +319,7 @@ export function textCanvas(s: string, color: Col, o: TextOpts = {}) {
   let cv = textCache.get(key);
   if (cv) return cv;
   const pad = outline ? scale : 0;
-  const w = textWidth(s, scale) + pad * 2;
+  const w = pixTextWidth(s, scale) + pad * 2;
   const h = 7 * scale + pad * 2 + (shadow ? 2 * scale : 0);
   cv = document.createElement("canvas");
   cv.width = Math.max(1, w);
