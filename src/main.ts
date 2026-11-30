@@ -1,6 +1,6 @@
 import { beam, initAudio, isMuted, pauseMusic, setKey, setTempo, setUfo, sfx, startMusic, stopMusic, thrust, toggleMute } from "./audio";
 import { BIOMES, drawCeiling, drawGround, drawSpace, setBgDims, warm } from "./bg";
-import { A, put, putHalf, ready, strip, wOf, type Img } from "./art";
+import { A, put, putHalf, ready, setRes, strip, wOf, type Img } from "./art";
 import { C, checker, FONT, fontPx, OUTLINE, textWidth, type Col } from "./pix";
 import { board, player, setNick, submit, type Board } from "./scores";
 
@@ -26,12 +26,13 @@ const hash = (n: number) => {
 
 // ---------- canvas a scala intera ----------
 const canvas = document.getElementById("game") as HTMLCanvasElement;
-const out = canvas.getContext("2d")!;
-const buf = document.createElement("canvas");
-const g = buf.getContext("2d")!;
+// un solo canvas, senza buffer intermedio (v10: la copia a schermo intero costava metà della GPU)
+const g = canvas.getContext("2d", { alpha: false })!;
 let VW = 480;
 let VH = 270;
-let S = 2; // pixel del dispositivo per pixel logico (intero)
+let S = 2; // pixel del dispositivo per pixel logico
+let R = 2; // pixel del canvas per pixel logico: S con un tetto sui pixel totali (il CSS ingrandisce il resto)
+const MAX_PX = 2_000_000;
 let CEIL = 24;
 let FLOOR = 244;
 
@@ -54,10 +55,10 @@ function layout() {
   // in verticale lo spazio in più va quasi tutto sopra: il suolo resta vicino al pollice
   CEIL = 34 + Math.round(extra * (VW < VH ? 0.72 : 0.55));
   FLOOR = CEIL + band;
-  canvas.width = Math.round(VW * S);
-  canvas.height = Math.round(VH * S);
-  buf.width = canvas.width;
-  buf.height = canvas.height;
+  R = Math.min(S, Math.sqrt(MAX_PX / (VW * VH)));
+  canvas.width = Math.round(VW * R);
+  canvas.height = Math.round(VH * R);
+  setRes(R);
   canvas.style.width = `${(VW * S) / dpr}px`;
   canvas.style.height = `${(VH * S) / dpr}px`;
   nickForm.style.setProperty("--u", `${S / dpr}px`);
@@ -1172,12 +1173,12 @@ function space(bi: number, x0: number, x1: number) {
   g.beginPath();
   g.rect(x0, 0, x1 - x0, VH);
   g.clip();
-  g.fillStyle = SKY_FILL;
-  g.fillRect(x0, 0, x1 - x0, VH);
+  if (!ready(A.bg[bi])) {
+    g.fillStyle = SKY_FILL;
+    g.fillRect(x0, 0, x1 - x0, VH);
+  }
   // il panorama del settore copre tutta l'altezza, scorre piano e si ripete specchiato
-  strip(g, A.bg[bi], camX * 0.05, 0, Math.max(VH, ((VW * 0.75) * 9) / 16), x0, x1, true);
-  g.fillStyle = "rgba(28,10,40,0.32)";
-  g.fillRect(x0, 0, x1 - x0, VH);
+  strip(g, A.bg[bi], camX * 0.05, 0, Math.max(VH, ((VW * 0.75) * 9) / 16), x0, x1, true, "rgba(28,10,40,0.32)");
   // stelline che brillano davanti al panorama
   for (let i = 0; i < 14; i++) {
     const sx = (((hash(i * 7.7) * VW * 1.3 - camX * 0.08) % (VW + 20)) + VW + 20) % (VW + 20) - 10;
@@ -1836,9 +1837,9 @@ function drawCover() {
 }
 
 function draw() {
-  g.setTransform(S, 0, 0, S, 0, 0);
+  g.setTransform(R, 0, 0, R, 0, 0);
   g.imageSmoothingEnabled = true;
-  g.imageSmoothingQuality = "high";
+  g.imageSmoothingQuality = "low";
   g.save();
   if (shake > 0) {
     const m = Math.min(5, Math.ceil(shake * 12));
@@ -1863,22 +1864,28 @@ function draw() {
     g.fillStyle = checker(g, flashColor, flash > 0.12 ? 2 : 1);
     g.fillRect(0, 0, VW, VH);
   }
-  out.setTransform(1, 0, 0, 1, 0, 0);
-  out.drawImage(buf, 0, 0);
 }
 
 // ---------- loop ----------
 let last = performance.now();
 let acc = 0;
 const STEP = 1 / 120;
+const perf = { upd: 0, draw: 0, max: 0 };
 function frame(t: number) {
   acc += Math.min(0.1, (t - last) / 1000);
   last = t;
+  const t0 = performance.now();
   while (acc >= STEP) {
     update(STEP);
     acc -= STEP;
   }
+  const t1 = performance.now();
   draw();
+  const t2 = performance.now();
+  // tempi medi (ms) di logica e disegno, per __am.perf in locale
+  perf.upd = perf.upd * 0.95 + (t1 - t0) * 0.05;
+  perf.draw = perf.draw * 0.95 + (t2 - t1) * 0.05;
+  perf.max = Math.max(perf.max * 0.995, t2 - t0);
   requestAnimationFrame(frame);
 }
 
@@ -1925,6 +1932,9 @@ if (location.hostname === "localhost")
         lastZone = zoneIdx(m);
       },
       pod: (k?: Power) => givePod(k),
+      get perf() {
+        return { ...perf, canvas: [canvas.width, canvas.height] };
+      },
       god: (on = true) => (godMode = on),
       beam: () => (beamT = 0),
       probe: () => (probeT = 0),
@@ -1932,7 +1942,7 @@ if (location.hostname === "localhost")
         return { gates, rocks, probes, beams, rings, camX, px: P.x, py: P.y, vy: P.vy, top: bandTop(), bot: bandBot(), clock, arcOn };
       },
       get w() {
-        return { gates: gates.length, rocks: rocks.length, probes: probes.length, beams: beams.length, camX, px: P.x, speed: speed * speedMul, CEIL, FLOOR, VW, VH, S };
+        return { gates: gates.length, rocks: rocks.length, probes: probes.length, beams: beams.length, camX, px: P.x, speed: speed * speedMul, CEIL, FLOOR, VW, VH, S, R };
       },
       get s() {
         return { state, dist, mult, score: score(), y: P.y, mount: P.mount, kill: lastKill, gems: gemsTotal, missions };
