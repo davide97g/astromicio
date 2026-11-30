@@ -1,6 +1,6 @@
 # Totem Turbo su itch.io
 
-Pagina: https://davide97g.itch.io/totem-turbo (era /astromicio, slug cambiato: il vecchio URL rimanda qui) · build con `../tools/itch-push.sh astromicio` (cartella) · copertina e screenshot con `itch/shots.sh`.
+Pagina: https://davide97g.itch.io/totem-turbo (era /astromicio, slug cambiato: il vecchio URL rimanda qui) · build con `../tools/itch-push.sh totem-turbo` · copertina e screenshot con `itch/shots.sh`.
 Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed 960x720, Mobile friendly, Fullscreen button).
 
 ## Tema
