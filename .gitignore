@@ -9,3 +9,9 @@ art/raw/log-*
 art/cut
 concept/*.png
 concept/log-*
+art/raw-totem/*.png
+art/raw-totem/log-*
+!art/raw-totem/ref-*.png
+concept/totem/*.png
+concept/totem/log-*
+!concept/totem/ref/*.png

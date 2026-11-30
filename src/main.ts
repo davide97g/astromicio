@@ -277,17 +277,17 @@ let wasHeld = false;
 let godMode = false; // solo test in locale
 let lastKill = "";
 
-const OVER_LINES = ["HOUSTON, ABBIAMO UN MICIO", "SETTE VITE, NE RESTANO SEI", "LO SPAZIO NON PERDONA", "IL LASER ERA ACCESO", "MIAO DI SCONFORTO", "RICALCOLO DELLA ROTTA..."];
-const NEAR_WORDS = ["PER UN PELO!", "BAFFI SALVI!", "SFIORATO!", "UHH!"];
+const OVER_LINES = ["LEGNO STORTO", "TRUCIOLI OVUNQUE", "IL FULMINE ERA ACCESO", "UNA PIGNA DI TROPPO", "TOTEM A TERRA", "SCHEGGE DI SCONFORTO"];
+const NEAR_WORDS = ["PER UN PELO!", "PIUME SALVE!", "SFIORATO!", "UHH!"];
 
 // ---------- missioni della corsa ----------
 type Mission = { id: string; text: string; goal: number; v: number; done: boolean };
 const POOL: [string, string, number][] = [
-  ["gems", "RACCOGLI 150 CRISTALLI", 150],
+  ["gems", "RACCOGLI 150 GETTONI", 150],
   ["near", "5 SFIORATI", 5],
-  ["rings", "3 ANELLI DI FILA", 3],
+  ["rings", "3 CERCHI DI FILA", 3],
   ["dist", "ARRIVA A 1200 M", 1200],
-  ["pods", "APRI 2 CAPSULE", 2],
+  ["pods", "APRI 2 ZUCCHE", 2],
   ["smash", "SFONDA 4 OSTACOLI", 4],
   ["air", "400 M SENZA TOCCARE TERRA", 400],
   ["ground", "CORRI 100 M A TERRA", 100],
@@ -522,7 +522,7 @@ function startGame() {
   wasHeld = false;
   banner = 4;
   bannerText = BIOMES[0].name;
-  bannerSub = "SETTORE 1";
+  bannerSub = "TAPPA 1";
   startMusic();
 }
 function toTitle() {
@@ -545,7 +545,7 @@ function hit(kind: "zap" | "boom" | "rock") {
     explode(P.x + camX, P.y);
     shake = 0.35;
     hitstop = 0.08;
-    popup(P.x + camX, P.y - 30, "UFO PERSO!", C.T4);
+    popup(P.x + camX, P.y - 30, "CANOA PERSA!", C.T4);
     return;
   }
   if (P.shield) {
@@ -556,7 +556,7 @@ function hit(kind: "zap" | "boom" | "rock") {
     burst(P.x + camX, P.y, [C.T4, C.T5, C.W], 40, 220, 0, 1, "spark");
     shake = 0.25;
     hitstop = 0.06;
-    popup(P.x + camX, P.y - 30, "BOLLA SCOPPIATA!", C.T5);
+    popup(P.x + camX, P.y - 30, "PIUME VOLATE VIA!", C.T5);
     return;
   }
   die(kind);
@@ -577,7 +577,7 @@ function die(kind: "zap" | "boom" | "rock") {
   beam(false);
   if (kind === "zap") sfx.zap();
   else sfx.boom();
-  sfx.meow();
+  sfx.bonk();
   P.dvx = speed * speedMul;
   P.vy = -260;
   P.spin = 9;
@@ -637,16 +637,16 @@ function givePod(force?: Power) {
     P.mountT = 14;
     setUfo(true);
     sfx.ufo();
-    popup(P.x + camX, P.y - 30, "UFO!", C.T5, true);
+    popup(P.x + camX, P.y - 30, "CANOA VOLANTE!", C.T5, true);
   } else if (o === "warp") {
     P.mount = "warp";
     P.mountT = 4.5;
     sfx.warp();
-    popup(P.x + camX, P.y - 30, "IPERSPAZIO!", C.F6, true);
+    popup(P.x + camX, P.y - 30, "AQUILA DEL TUONO!", C.F6, true);
   } else if (o === "shield") {
     P.shield = true;
     sfx.shield();
-    popup(P.x + camX, P.y - 30, "BOLLA SCUDO!", C.T5, true);
+    popup(P.x + camX, P.y - 30, "CERCHIO DI PIUME!", C.T5, true);
   } else {
     P.magnet = 10;
     sfx.shield();
@@ -712,7 +712,7 @@ function simulate(dt: number) {
     if (playing) {
       banner = 3.5;
       bannerText = BIOMES[biomeOf(zi)].name;
-      bannerSub = `SETTORE ${zi + 1}`;
+      bannerSub = `TAPPA ${zi + 1}`;
       sfx.zone();
       setKey(biomeOf(zi));
       pts += 100;
@@ -936,13 +936,13 @@ function simulate(dt: number) {
         pts += 50 * mult;
         sfx.ring(mult);
         burst(r.x, r.y, [C.F6, C.F7, C.N4, C.W], 28, 170, 40, 1, "plus");
-        popup(r.x, r.y - 34, `CRISTALLI X${mult}`, C.F6, true);
+        popup(r.x, r.y - 34, `GETTONI X${mult}`, C.F6, true);
         flash = 0.08;
         flashColor = C.F7;
       } else {
         r.state = "missed";
         if (mult > 1) {
-          popup(r.x, r.y - 34, "ANELLO MANCATO", C.F4);
+          popup(r.x, r.y - 34, "CERCHIO MANCATO", C.F4);
           sfx.ringMiss();
         }
         mult = 1;
@@ -1178,9 +1178,9 @@ function space(bi: number, x0: number, x1: number) {
     g.fillRect(x0, 0, x1 - x0, VH);
   }
   // il panorama del settore copre tutta l'altezza, scorre piano e si ripete specchiato
-  strip(g, A.bg[bi], camX * 0.05, 0, Math.max(VH, ((VW * 0.75) * 9) / 16), x0, x1, true, "rgba(28,10,40,0.32)");
+  strip(g, A.bg[bi], camX * 0.05, 0, Math.max(VH, ((VW * 0.75) * 9) / 16), x0, x1, true, "rgba(40,20,30,0.14)");
   // stelline che brillano davanti al panorama
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < (bi === 4 ? 14 : 0); i++) {
     const sx = (((hash(i * 7.7) * VW * 1.3 - camX * 0.08) % (VW + 20)) + VW + 20) % (VW + 20) - 10;
     const sy = CEIL + hash(i * 3.3) * (FLOOR - CEIL);
     const ph = Math.sin(clock * (1.5 + hash(i) * 3) + i * 2);
@@ -1203,7 +1203,7 @@ function station() {
   const hc = 42;
   strip(g, A.ceil, camX, CEIL - hc + 2, hc, 0, VW, true);
   const hf = 40;
-  g.fillStyle = "#2a1230";
+  g.fillStyle = "#4a2a18";
   g.fillRect(0, FLOOR + hf - 6, VW, VH - FLOOR);
   strip(g, A.floor, camX, FLOOR - 3, hf, 0, VW, true);
 }
@@ -1451,7 +1451,7 @@ function drawPods() {
 }
 
 // il gatto: tutte le pose alla stessa scala (alto 40 in corsa)
-const CAT_H = 48;
+const CAT_H = 44;
 const catK = () => (ready(A.run[0]) ? CAT_H / A.run[0].naturalHeight : 0.2);
 function catAt(img: Img, x: number, y: number, o: { ax?: number; ay?: number; rot?: number; flip?: boolean } = {}) {
   if (!ready(img)) return;
@@ -1480,9 +1480,10 @@ function drawPlayer() {
   if (P.mount === "ufo") {
     // scatola di cartone volante, il gatto ci sta dentro e spunta col casco
     const bob = Math.sin(clock * 3) * 1.5;
+    // canoa volante: il totem seduto dentro, lo scafo davanti
     if (!blink) {
-      catAt(A.up, x - 4, y - 17 + bob, { rot: -0.1 });
-      put(g, A.box, x, y - 2 + bob, 40);
+      catAt(A.fly, x + 4, y - 10 + bob);
+      put(g, A.box, x, y + 2 + bob, 36);
     }
     g.fillStyle = "rgba(90,230,220,0.25)";
     g.beginPath();
@@ -1495,9 +1496,9 @@ function drawPlayer() {
   }
   if (P.mount === "warp") {
     // pesce-razzo dell'iperspazio, il gatto in sella
-    const fw = wOf(A.fish, 36);
-    flameAt(x - fw / 2 + 3, y + 7, true, Math.PI / 2);
-    put(g, A.fish, x, y + 8, 36);
+    // aquila del tuono: ali che battono, il totem in sella
+    const flap = 1 + Math.sin(clock * 18) * 0.08;
+    put(g, A.fish, x, y + 6, 34 * flap);
     catAt(A.fly, x - 2, y - 12);
     // linee di velocità
     g.fillStyle = "rgba(255,244,220,0.8)";
@@ -1520,21 +1521,9 @@ function drawPlayer() {
   if (P.ground) catAt(img, x, y + 15, { ay: 1 });
   else catAt(img, x, y, { rot: clamp(P.vy / 900, -0.12, 0.18) });
   if (P.shield) {
-    // bolla di lana: sfera traslucida con il gomitolo che le gira attorno
-    const r = 22;
-    const rg = g.createRadialGradient(x - 6, y - 8, 2, x, y, r);
-    rg.addColorStop(0, "rgba(255,220,250,0.35)");
-    rg.addColorStop(0.75, "rgba(230,110,200,0.18)");
-    rg.addColorStop(1, "rgba(250,140,220,0.6)");
-    g.fillStyle = rg;
-    g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = "rgba(255,190,240,0.9)";
-    g.lineWidth = 1.6;
-    g.stroke();
-    const a = clock * 2.2;
-    put(g, A.yarn, x + Math.cos(a) * r, y + Math.sin(a) * r, 10, { rot: a });
+    // cerchio di piume che gira attorno al totem
+    put(g, A.shield, x, y, 52, { rot: clock * 2.5, alpha: 0.9 });
+    put(g, A.yarn, x + Math.cos(clock * 3) * 24, y + Math.sin(clock * 3) * 24, 12, { rot: clock * 3 + 1.6 });
   }
   if (P.magnet > 0) {
     g.strokeStyle = `rgba(240,122,184,${0.35 + Math.sin(clock * 10) * 0.2})`;
@@ -1669,11 +1658,11 @@ function drawHud() {
     g.fillRect(7, by + 11, Math.round(52 * clamp(t / max, 0, 1)), 3);
     by += 19;
   };
-  if (P.mount === "ufo") bar("UFO", P.mountT, 14, C.T4);
-  if (P.mount === "warp") bar("IPERSPAZIO", P.mountT, 4.5, C.F6);
+  if (P.mount === "ufo") bar("CANOA", P.mountT, 14, C.T4);
+  if (P.mount === "warp") bar("AQUILA", P.mountT, 4.5, C.F6);
   if (P.magnet > 0) bar("CALAMITA", P.magnet, 10, C.M5);
   if (P.shield) {
-    txt("BOLLA", 6, by, C.T5);
+    txt("PIUME", 6, by, C.T5);
     by += 12;
   }
   // settore
@@ -1694,7 +1683,7 @@ function drawHud() {
     missions.forEach((m, i) => txt(`${m.done ? "✓" : "•"} ${m.text}`, cx, y0 + 12 + i * 11, m.done ? C.N4 : C.G6, { align: "center" }));
     if (Math.floor(clock * 2.5) % 2) txt(isTouch ? "TIENI PREMUTO PER VOLARE" : "TIENI PREMUTO SPAZIO PER VOLARE", cx, y0 + 52, C.W, { align: "center" });
   } else if (state === "play" && mult === 1 && stat.bestStreak === 0 && rings.some((r) => r.state === "wait" && r.x - camX < VW && r.x - camX > P.x)) {
-    txt("PASSA NEGLI ANELLI D'ORO", cx, CEIL + 8, C.F6, { align: "center" });
+    txt("PASSA NEI CERCHI DI PIUME", cx, CEIL + 8, C.F6, { align: "center" });
   }
 }
 
@@ -1735,9 +1724,9 @@ function drawTitle() {
     catAt(A.up, 0, 0);
     g.restore();
   }
-  txt("UN GATTO, UN JETPACK, CINQUE SETTORI", cx, y, C.T4, { align: "center" });
+  txt("UN TOTEM, UN RAZZO, CINQUE TAPPE", cx, y, C.T4, { align: "center" });
   y += 16;
-  const lines = [isTouch ? "TIENI PREMUTO: SI SALE" : "TIENI PREMUTO SPAZIO: SI SALE", "ANELLI D'ORO = CRISTALLI X2, X3...", "SCHIVA LASER, ARCHI E ASTEROIDI"];
+  const lines = [isTouch ? "TIENI PREMUTO: SI SALE" : "TIENI PREMUTO SPAZIO: SI SALE", "CERCHI DI PIUME = GETTONI X2, X3...", "SCHIVA FULMINI, PIGNE E MASSI"];
   lines.forEach((l, i) => txt(l, cx, y + i * 11, C.G6, { align: "center" }));
   y += lines.length * 11 + 4;
   if (best > 0) {
@@ -1759,8 +1748,8 @@ function drawOver() {
   const rows: [string, string][] = [
     ["PUNTI", String(sc)],
     ["METRI", String(Math.floor(dist))],
-    ["CRISTALLI", String(gemsTotal)],
-    ["ANELLI DI FILA", String(stat.bestStreak)],
+    ["GETTONI", String(gemsTotal)],
+    ["CERCHI DI FILA", String(stat.bestStreak)],
     ["RECORD", String(best)],
   ];
   for (const [k, v] of rows) {
@@ -1819,7 +1808,7 @@ function drawCover() {
   drawWorld();
   veil(1, 0, 0, VW, 70);
   drawLogo(VW / 2, 14, 4);
-  txt("UN GATTO, UN JETPACK, CINQUE SETTORI", VW / 2, 56, C.T5, { align: "center" });
+  txt("UN TOTEM, UN RAZZO, CINQUE TAPPE", VW / 2, 56, C.T5, { align: "center" });
   // il gatto in grande con la fiammata
   const bx = Math.round(VW * 0.42);
   const by = Math.round(VH * 0.6);

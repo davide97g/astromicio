@@ -15,11 +15,11 @@ export type Biome = {
   line: string; // colore del campo di contenimento
 };
 export const BIOMES: Biome[] = [
-  { name: "ORBITA BASSA", sky: [C.VOID, C.S2, C.B1], neb: [C.S3, C.S4, C.B1], nebAmt: 0.35, line: C.T3 },
-  { name: "FASCIA DEGLI ASTEROIDI", sky: [C.VOID, C.S1, C.R1], neb: [C.R1, C.R2, C.S4], nebAmt: 0.4, line: C.F5 },
-  { name: "NEBULOSA ROSA", sky: [C.S1, C.M1, C.S3], neb: [C.M1, C.M2, C.M3, C.M4], nebAmt: 0.72, line: C.M5 },
-  { name: "LUNA DI GHIACCIO", sky: [C.VOID, C.S2, C.S4], neb: [C.S3, C.B1, C.B2], nebAmt: 0.4, line: C.B4 },
-  { name: "ORLO DEL BUCO NERO", sky: [C.VOID, C.VOID, C.S2], neb: [C.S2, C.F1, C.F2, C.M2], nebAmt: 0.55, line: C.F4 },
+  { name: "CANYON AL TRAMONTO", sky: [C.VOID, C.S2, C.B1], neb: [C.S3, C.S4, C.B1], nebAmt: 0.35, line: C.T3 },
+  { name: "FORESTA DEI PINI", sky: [C.VOID, C.S1, C.R1], neb: [C.R1, C.R2, C.S4], nebAmt: 0.4, line: C.F5 },
+  { name: "LAGO DELLE NEBBIE", sky: [C.S1, C.M1, C.S3], neb: [C.M1, C.M2, C.M3, C.M4], nebAmt: 0.72, line: C.M5 },
+  { name: "MONTAGNE DI NEVE", sky: [C.VOID, C.S2, C.S4], neb: [C.S3, C.B1, C.B2], nebAmt: 0.4, line: C.B4 },
+  { name: "NOTTE DELL'AURORA", sky: [C.VOID, C.VOID, C.S2], neb: [C.S2, C.F1, C.F2, C.M2], nebAmt: 0.55, line: C.F4 },
 ];
 
 let VW = 480;

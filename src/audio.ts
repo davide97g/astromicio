@@ -270,6 +270,15 @@ export const sfx = {
     noise(sfxBus, t, 0.2, 0.35, 1800, "lowpass", 0.8, 300);
     tone(sfxBus, "square", 500, 120, t, 0.12, 0.08);
   },
+  // tonfo di legno (il totem che sbatte): due colpi secchi, corpo grave e un "tok" di legno
+  bonk() {
+    const t = now();
+    tone(sfxBus, "sine", 420, 140, t, 0.18, 0.3);
+    tone(sfxBus, "triangle", 900, 620, t, 0.06, 0.18);
+    noise(sfxBus, t, 0.08, 0.25, 1400, "bandpass", 3);
+    tone(sfxBus, "sine", 360, 120, t + 0.16, 0.16, 0.2);
+    noise(sfxBus, t + 0.16, 0.06, 0.18, 1200, "bandpass", 3);
+  },
   mission() {
     const t = now();
     [0, 4, 7, 12, 7, 12, 16].forEach((s, i) => tone(sfxBus, "square", hz(76 + s), hz(76 + s), t + i * 0.07, 0.12, 0.08));

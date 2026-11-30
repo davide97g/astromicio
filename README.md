@@ -17,7 +17,7 @@ sempre più veloci.
 ## Grafica
 
 Dalla v09 la grafica è dipinta: fogli di sprite e panorami generati con Codex image_gen su fondo verde o magenta
-(`art/raw/gen.sh`, prompt nello script, riferimento di stile `concept/02-powerups.png`), scontornati e ritagliati da
+(tema totem da v11: `art/raw-totem/gen.sh`, prompt nello script, riferimenti `concept/totem`), scontornati e ritagliati da
 `tools/cutout.py`, raccolti in `art/game` da `tools/art.sh` (pavimento e soffitto ritagliati da `tools/strips.py`,
 ripetuti specchiati). Il gioco ragiona in coordinate logiche (~480x270) e disegna su un buffer a piena risoluzione
 con lo smussamento acceso (`src/art.ts`). Laser, archi, raggi ed esplosioni sono disegnati nel codice a strati

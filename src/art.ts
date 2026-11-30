@@ -1,4 +1,4 @@
-// Grafica dipinta (v09): sprite e sfondi generati con Codex image_gen, scontornati con tools/cutout.py,
+// Grafica dipinta (v09; tema totem da v11): sprite e sfondi generati con Codex image_gen, scontornati con tools/cutout.py,
 // serviti da dist/art. Il gioco disegna su un buffer a piena risoluzione (scala S) con lo smussamento acceso:
 // le coordinate restano quelle logiche (~480x270), le immagini si disegnano a una misura logica.
 
@@ -20,7 +20,8 @@ export const A = {
   box: load("box"),
   fish: load("fish"),
   magnet: load("magnet"),
-  coin: [load("coin-0"), load("coin-1"), load("coin-2")],
+  coin: [load("coin-0")],
+  shield: load("shield"),
   gem: load("gem"),
   pod: load("pod"),
   collar: load("collar"),
