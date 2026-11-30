@@ -4,7 +4,7 @@ import { A, put, putHalf, ready, setRes, strip, wOf, type Img } from "./art";
 import { C, checker, FONT, fontPx, OUTLINE, textWidth, type Col } from "./pix";
 import { board, player, setNick, submit, type Board } from "./scores";
 
-// Astromicio: un gatto astronauta col jetpack attraversa cinque settori dello spazio.
+// Totem Turbo (ex Astromicio): un pezzo di totem col razzo attraversa cinque tappe, dal canyon all'aurora.
 // Tieni premuto per salire. Gli anelli d'oro alzano il moltiplicatore dei cristalli, un anello mancato lo azzera.
 // Coordinate logiche (~480x270); dalla v09 il buffer è a piena risoluzione (scala S) e la grafica è dipinta (src/art.ts).
 
@@ -75,14 +75,14 @@ window.addEventListener("resize", () => {
 // ---------- storage ----------
 function loadBest(): number {
   try {
-    return Number(localStorage.getItem("astromicio-best") || 0);
+    return Number(localStorage.getItem("totem-turbo-best") || 0);
   } catch {
     return 0;
   }
 }
 function saveBest(v: number) {
   try {
-    localStorage.setItem("astromicio-best", String(v));
+    localStorage.setItem("totem-turbo-best", String(v));
   } catch {
     /* pazienza */
   }
@@ -1689,9 +1689,9 @@ function drawHud() {
 
 // ---------- schermate ----------
 const LOGO_ROWS = [C.F7, C.F6, C.F6, C.F5, C.F5, C.F4, C.F3];
-const logoW = (scale: number) => [..."ASTROMICIO"].reduce((w, ch) => w + textWidth(ch, scale) + scale, -scale);
+const logoW = (scale: number) => [..."TOTEM TURBO"].reduce((w, ch) => w + textWidth(ch, scale) + scale, -scale);
 function drawLogo(cx: number, y: number, scale: number) {
-  const s = "ASTROMICIO";
+  const s = "TOTEM TURBO";
   const w = logoW(scale);
   let x = cx - w / 2;
   let i = 0;

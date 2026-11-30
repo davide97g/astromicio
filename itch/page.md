@@ -1,53 +1,54 @@
-# Astromicio su itch.io
+# Totem Turbo su itch.io
 
-Pagina: https://davide97g.itch.io/astromicio · build con `../tools/itch-push.sh astromicio` · copertina e screenshot con `itch/shots.sh`.
+Pagina: https://davide97g.itch.io/totem-turbo (era /astromicio, slug cambiato: il vecchio URL rimanda qui) · build con `../tools/itch-push.sh astromicio` (cartella) · copertina e screenshot con `itch/shots.sh`.
 Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed 960x720, Mobile friendly, Fullscreen button).
 
 ## Tema
-- BG `#05040c` · BG 2 `#15122e` · Text `#d2d8ea` · Link `#ffd65c`
+- BG `#2a1a12` · BG 2 `#4a2a18` · Text `#f6e7cf` · Link `#ffb347`
 
 ## Testi
 
-**Title**: Astromicio
+**Title**: Totem Turbo
 
 **Short description**
-> Un gatto astronauta col jetpack tra laser, asteroidi e buchi neri: tieni premuto per volare. Pixel art, un tasto.
+> Un pezzo di totem matto con un razzo sulla schiena: tieni premuto per volare tra fulmini, pigne e massi. Un tasto.
 
 **Genre**: Action
 
-**Tags**: endless-runner, one-button, arcade, pixel-art, space, cats, high-score, casual, singleplayer, italian
+**Tags**: endless-runner, one-button, arcade, cute, 3d, high-score, casual, singleplayer, mobile, italian
 
-**Description**
+**AI disclosure**: Yes → Graphics, Sounds, Code, Text. Statement:
+"Personaggi, oggetti e paesaggi generati con Codex (OpenAI) su miei prompt e riferimenti, scontornati nel codice; codice, musica ed effetti (generati nel browser) e testi scritti con Claude (Anthropic), guidato e rivisto da me. Font: Lilita One (OFL)."
 
-```
-Giorno N di "Videogiochi della mia infanzia": per tutto dicembre rifaccio un gioco a cui giocavo da piccolo, uno al giorno, fino a capodanno. Tutti i giochi: https://videogiochi.davideghiotto.it
+**Description** (HTML per l'editor di itch)
 
-ASTROMICIO
-Un gatto rosso in tuta spaziale, un jetpack e cinque settori da attraversare: l'orbita bassa sopra un pianeta azzurro, la fascia degli asteroidi, la nebulosa rosa, la luna di ghiaccio e l'orlo del buco nero. Poi si ricomincia, più veloci.
+```html
+<p>Giorno N di "Videogiochi della mia infanzia": per tutto dicembre rifaccio un gioco a cui giocavo da piccolo, uno al giorno, fino a capodanno. Tutti i giochi: <a href="https://videogiochi.davideghiotto.it">videogiochi.davideghiotto.it</a></p>
 
-Tieni premuto per salire, lascia per scendere. Schiva le barriere laser, gli archi elettrici che si accendono a intermittenza, gli asteroidi alla deriva, le sonde cacciatrici e i raggi che attraversano tutto lo schermo.
+<h2>Totem Turbo</h2>
+<p>Un pezzo di totem scappato dal suo palo, con gli occhi matti, i denti a zigzag, una piuma in testa e un razzo legato sulla schiena. Cinque tappe da attraversare: il canyon al tramonto, la foresta dei pini, il lago delle nebbie, le montagne di neve e la notte dell'aurora. Poi si ricomincia, più veloci.</p>
+<p>Tieni premuto per salire, lascia per scendere. Schiva i fulmini tra le teste di totem, i pali che sfrigolano a intermittenza, le pigne spinose e i massi alla deriva, i totem con l'elica che ti puntano e i raggi che attraversano tutto lo schermo.</p>
 
-ANELLI D'ORO
-Passa dentro gli anelli e i cristalli valgono doppio, triplo, fino a nove volte. Manchi un anello e si riparte da uno.
+<h2>Cerchi di piume</h2>
+<p>Passa dentro i cerchi e i gettoni valgono doppio, triplo, fino a nove volte. Manchi un cerchio e si riparte da uno.</p>
 
-LE CAPSULE
-- Bolla scudo: para un colpo.
-- Calamita: i cristalli ti vengono dietro.
-- UFO: si guida a colpetti e ti salva da un colpo (e la musica si riempie di theremin).
-- Razzo dell'iperspazio: velocità doppia, sfondi tutto quello che tocchi.
+<h2>Le zucche</h2>
+<ul>
+<li><b>Cerchio di piume</b>: para un colpo.</li>
+<li><b>Calamita</b>: i gettoni ti vengono dietro.</li>
+<li><b>Canoa volante</b>: si guida a colpetti e ti salva da un colpo.</li>
+<li><b>Aquila del tuono</b>: velocità doppia, sfondi tutto quello che tocchi.</li>
+</ul>
 
-MISSIONI
-Ogni corsa ne pesca tre: raccogli cristalli, sfiora gli ostacoli, infila anelli di fila, resta in volo senza toccare terra.
+<h2>Missioni e classifica</h2>
+<p>Ogni corsa pesca tre missioni: raccogli gettoni, sfiora gli ostacoli, infila cerchi di fila, resta in volo senza toccare terra. Prima di giocare scegli un nick (o lascialo vuoto): la classifica pubblica è anonima, il nick lo vedo solo io.</p>
 
-CLASSIFICA
-Prima di giocare scegli un nick (o lascialo vuoto). La classifica pubblica è anonima, il nick lo vedo solo io.
+<h2>Comandi</h2>
+<p>Tieni premuto spazio, freccia su o il mouse per volare. M audio, P pausa. Da telefono: tieni premuto lo schermo.</p>
 
-COMANDI
-Tieni premuto spazio, freccia su o il mouse per volare. M audio, P pausa. Da telefono: tieni premuto lo schermo.
+<p>Ispirato a Jetpack Joyride (2011, Halfbrick). Musica ed effetti generati nel codice.</p>
 
-Ispirato a Jetpack Joyride. Pixel art, musica ed effetti generati nel codice.
+<hr>
 
----
-
-Day N of "Videogames of my childhood": a ginger cat in a spacesuit with a jetpack flies through five sectors of space. Hold to fly, release to fall, dodge lasers, electric arcs, asteroids, hunter probes and screen-wide beams. Fly through the golden rings to multiply your crystals, grab capsules for a shield bubble, a magnet, a UFO or a hyperspace rocket, and clear three random missions per run. One button, high-resolution pixel art, synth music made in the browser. Inspired by Jetpack Joyride.
+<p><i>Day N of "Videogames of my childhood": a crazy chibi totem piece with a rocket strapped to its back flies through five stages, from a sunset canyon to the northern lights. Hold to fly, release to fall, dodge lightning between totem heads, spiky pinecones, boulders, propeller totems and screen-wide beams. Fly through feather hoops to multiply your tokens, open gourds for a feather shield, a magnet, a flying canoe or a thunder eagle, and clear three random missions per run. One button. Inspired by Jetpack Joyride.</i></p>
 ```

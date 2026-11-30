@@ -1,5 +1,5 @@
 {
-  "project": "davide97g/astromicio",
+  "project": "davide97g/totem-turbo",
   "channel": "html5",
   "build": "bun run build",
   "dist": "dist"

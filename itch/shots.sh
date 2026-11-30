@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$PWD/itch/out/screenshots"
 PORT=5209
-SES=astromicio-shots
+SES=totem-turbo-shots
 mkdir -p "$OUT"
 bun run build >/dev/null
 bunx serve dist -l $PORT >/dev/null 2>&1 &
@@ -25,7 +25,7 @@ ab screenshot "$PWD/itch/cover.png"
 
 ab set viewport 960 720 1
 ab open http://localhost:$PORT/
-ab eval 'localStorage.clear(); localStorage.setItem("astromicio-muted","1"); 1'
+ab eval 'localStorage.clear(); localStorage.setItem("totem-turbo-muted","1"); 1'
 ab open http://localhost:$PORT/
 sleep 2
 ab eval 'document.activeElement.blur(); 1'

@@ -10,7 +10,7 @@ let noiseBuf: AudioBuffer;
 let muted = false;
 const VOL = 0.5;
 const MUSIC_VOL = 0.28;
-const MUTE_KEY = "astromicio-muted";
+const MUTE_KEY = "totem-turbo-muted";
 
 try {
   muted = localStorage.getItem(MUTE_KEY) === "1";
