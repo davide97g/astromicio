@@ -23,7 +23,7 @@ Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed 960x
 **Description** (HTML per l'editor di itch)
 
 ```html
-<p>Giorno N di "Videogiochi della mia infanzia": per tutto dicembre rifaccio un gioco a cui giocavo da piccolo, uno al giorno, fino a capodanno. Tutti i giochi: <a href="https://videogiochi.davideghiotto.it">videogiochi.davideghiotto.it</a></p>
+<p>Giorno 9 di "Videogiochi della mia infanzia": per tutto dicembre rifaccio un gioco a cui giocavo da piccolo, uno al giorno, fino a capodanno. Tutti i giochi: <a href="https://videogiochi.davideghiotto.it">videogiochi.davideghiotto.it</a></p>
 
 <h2>Totem Turbo</h2>
 <p>Un pezzo di totem scappato dal suo palo, con gli occhi matti, i denti a zigzag, una piuma in testa e un razzo legato sulla schiena. Cinque tappe da attraversare: il canyon al tramonto, la foresta dei pini, il lago delle nebbie, le montagne di neve e la notte dell'aurora. Poi si ricomincia, più veloci.</p>
@@ -50,5 +50,5 @@ Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed 960x
 
 <hr>
 
-<p><i>Day N of "Videogames of my childhood": a crazy chibi totem piece with a rocket strapped to its back flies through five stages, from a sunset canyon to the northern lights. Hold to fly, release to fall, dodge lightning between totem heads, spiky pinecones, boulders, propeller totems and screen-wide beams. Fly through feather hoops to multiply your tokens, open gourds for a feather shield, a magnet, a flying canoe or a thunder eagle, and clear three random missions per run. One button. Inspired by Jetpack Joyride.</i></p>
+<p><i>Day 9 of "Videogames of my childhood": a crazy chibi totem piece with a rocket strapped to its back flies through five stages, from a sunset canyon to the northern lights. Hold to fly, release to fall, dodge lightning between totem heads, spiky pinecones, boulders, propeller totems and screen-wide beams. Fly through feather hoops to multiply your tokens, open gourds for a feather shield, a magnet, a flying canoe or a thunder eagle, and clear three random missions per run. One button. Inspired by Jetpack Joyride.</i></p>
 ```
