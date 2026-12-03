@@ -12,7 +12,7 @@ sempre più veloci. Nato come Befana Turbo (v01–v04), poi Astromicio col gatto
   annunciano con le scintille, pigne e massi alla deriva, totem con l'elica con l'avviso sul bordo, raggi a tutto schermo dai cannoni-totem.
 - **Zucche**: cerchio di piume (para un colpo), calamita, canoa volante (si guida a colpetti, para un colpo), aquila del tuono (velocità doppia, sfonda tutto).
 - **Missioni**: tre a corsa, pescate a caso (gettoni, sfiorati, cerchi di fila, metri senza toccare terra…), +250 l'una.
-- Classifica condivisa della serie (`src/scores.ts`, gioco `totem-turbo`, nick facoltativo, pubblica anonima).
+- Classifica condivisa della serie (`src/scores.ts`, gioco `totem-turbo`, nick facoltativo, mostrato in classifica).
 
 ## Grafica
 

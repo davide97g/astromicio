@@ -2,7 +2,7 @@ import { beam, initAudio, isMuted, pauseMusic, setKey, setTempo, setUfo, sfx, st
 import { BIOMES, drawCeiling, drawGround, drawSpace, setBgDims, warm } from "./bg";
 import { A, put, putHalf, ready, setRes, strip, wOf, type Img } from "./art";
 import { C, checker, FONT, fontPx, OUTLINE, textWidth, type Col } from "./pix";
-import { board, player, setNick, submit, type Board } from "./scores";
+import { board, displayName, player, setNick, submit, type Board } from "./scores";
 
 // Totem Turbo (ex Astromicio): un pezzo di totem col razzo attraversa cinque tappe, dal canyon all'aurora.
 // Tieni premuto per salire. Gli anelli d'oro alzano il moltiplicatore dei cristalli, un anello mancato lo azzera.
@@ -1781,11 +1781,14 @@ function drawBoard(cx: number, y: number) {
   const row = (rank: number, who: string, p: number, me: boolean) => {
     const c = me ? C.N4 : C.G6;
     txt(`${rank}.`, cx - w / 2, y, c);
-    txt(who, cx - w / 2 + 26, y, c);
+    let s = who;
+    const room = w - 26 - textWidth(String(p)) - 6;
+    while (s.length > 1 && textWidth(s) > room) s = s.slice(0, -1);
+    txt(s === who ? s : s.slice(0, -1) + ".", cx - w / 2 + 26, y, c);
     txt(String(p), cx + w / 2, y, c, { align: "right" });
     y += 10;
   };
-  for (const r of lb.rows) row(r.rank, r.me ? "TU" : `#${r.tag}`, r.score, !!r.me);
+  for (const r of lb.rows) row(r.rank, r.me ? "TU" : displayName(r), r.score, !!r.me);
   if (lb.me?.rank && lb.me.rank > lb.rows.length) row(lb.me.rank, "TU", lb.me.score, true);
   txt(`${lb.total} GIOCATORI`, cx, y + 2, C.S6, { align: "center" });
 }

@@ -41,7 +41,7 @@ Ricetta della pagina: `../tools/itch-page-recipe.md` (Genre `Action`, embed 960x
 </ul>
 
 <h2>Missioni e classifica</h2>
-<p>Ogni corsa pesca tre missioni: raccogli gettoni, sfiora gli ostacoli, infila cerchi di fila, resta in volo senza toccare terra. Prima di giocare scegli un nick (o lascialo vuoto): la classifica pubblica è anonima, il nick lo vedo solo io.</p>
+<p>Ogni corsa pesca tre missioni: raccogli gettoni, sfiora gli ostacoli, infila cerchi di fila, resta in volo senza toccare terra. Prima di giocare scegli un nick (o lascialo vuoto): il nick compare in classifica.</p>
 
 <h2>Comandi</h2>
 <p>Tieni premuto spazio, freccia su o il mouse per volare. M audio, P pausa. Da telefono: tieni premuto lo schermo.</p>
